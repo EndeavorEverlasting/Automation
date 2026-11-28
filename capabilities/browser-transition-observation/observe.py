@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 CONTRACT = "automation.browser-transition-observation/v1"
 ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
-STATES = {"ABSENT", "HIDDEN", "VISIBLE", "AMBIGUOUS", "DISABLED", "COVERED"}
+STATES = {"ABSENT", "HIDDEN", "VISIBLE", "AMBIGUOUS", "DISABLED", "COVERED", "OUT_OF_VIEW"}
 # Only allow control identities and state counts out of the page, never page text.
 PROBE = r"""({controls, origin, target_url, key}) => {
   if (window.top !== window || location.origin !== origin || location.href !== target_url) return null;
@@ -32,11 +32,13 @@ PROBE = r"""({controls, origin, target_url, key}) => {
     const el = visible[0], r = el.getBoundingClientRect();
     if (el.matches(':disabled,[aria-disabled="true"]')) return 'DISABLED';
     const x = r.left + r.width/2, y = r.top + r.height/2;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return 'OUT_OF_VIEW';
     const hit = document.elementFromPoint(x,y);
     if (!hit || (hit !== el && !el.contains(hit))) return 'COVERED';
     return 'VISIBLE';
   };
   const sample = () => {
+    if (location.href !== target_url) { window[key]?.stop(); return; }
     try {
       const states = Object.fromEntries(controls.map(c => [c.id,state(c.selector)]));
       const signature = JSON.stringify(states);
@@ -53,14 +55,16 @@ PROBE = r"""({controls, origin, target_url, key}) => {
   window[key] = {drain: () => {sample(); const result={events,overflow};events=[];return result;},
     stop: () => {observer.disconnect();clearInterval(interval);delete window[key];}};
   sample();
-  return window[key].drain();
+  return window[key]?.drain() ?? null;
 }"""
 
 def validate_config(c):
-    if set(c) != {"origin","target_url","controls","duration_seconds"}:
+    if not isinstance(c,dict) or set(c) != {"origin","target_url","controls","duration_seconds"}:
         raise ValueError("INVALID_CONFIG")
+    if not isinstance(c["target_url"],str) or not isinstance(c["origin"],str):
+        raise ValueError("INVALID_TARGET")
     u = urlsplit(c["target_url"])
-    if u.scheme != "https" or not u.hostname or u.username or u.password:
+    if (u.scheme != "https" and not (u.scheme == "http" and u.hostname in {"127.0.0.1","localhost","::1"})) or not u.hostname or u.username or u.password:
         raise ValueError("INVALID_TARGET")
     if c["origin"] != f"{u.scheme}://{u.netloc}":
         raise ValueError("ORIGIN_MISMATCH")
@@ -71,7 +75,9 @@ def validate_config(c):
         raise ValueError("INVALID_CONTROLS")
     ids = set()
     for x in controls:
-        if set(x) != {"id","selector"} or not ID.fullmatch(x["id"]) or x["id"] in ids or not 1 <= len(x["selector"]) <= 500:
+        if (not isinstance(x,dict) or set(x) != {"id","selector"} or not isinstance(x["id"],str)
+            or not ID.fullmatch(x["id"]) or x["id"] in ids or not isinstance(x["selector"],str)
+            or not 1 <= len(x["selector"]) <= 500):
             raise ValueError("INVALID_CONTROL")
         ids.add(x["id"])
     return c
@@ -95,7 +101,7 @@ def watch(config, endpoint):
     if ep.scheme != "http" or ep.hostname not in {"localhost","127.0.0.1","::1"} or ep.username or ep.password or ep.path not in {"","/"} or ep.query or ep.fragment:
         raise ValueError("NONLOCAL_ENDPOINT")
     from playwright.sync_api import sync_playwright
-    events, complete, navigations = [], True, 0
+    events, complete, navigations, gaps = [], True, 0, 0
     key = "__automation_observe_" + secrets.token_hex(16)
     args = {"controls":c["controls"], "origin":c["origin"], "target_url":c["target_url"], "key":key}
     with sync_playwright() as p:
@@ -127,15 +133,19 @@ def watch(config, endpoint):
                 try:
                     batch = page.evaluate(PROBE,args)
                 except Exception:
+                    gaps += 1
                     complete = False
                     page.wait_for_timeout(50)
                     continue
                 if batch is None:
                     complete = False
                     break
+                if not isinstance(batch,dict) or type(batch.get("overflow")) is not bool or not isinstance(batch.get("events"),list):
+                    complete = False
+                    break
                 complete = complete and not batch["overflow"]
                 for e in batch["events"]:
-                    if (type(e.get("t_ms")) is not int or not 0 <= e["t_ms"] <= 2**53-1
+                    if (not isinstance(e,dict) or type(e.get("t_ms")) is not int or not 0 <= e["t_ms"] <= 2**53-1
                         or not isinstance(e.get("states"),dict) or set(e["states"]) != {x["id"] for x in c["controls"]}
                         or any(not isinstance(v,str) or v not in STATES for v in e["states"].values())):
                         complete = False
@@ -158,7 +168,7 @@ def watch(config, endpoint):
     return {"schema":CONTRACT,"status":"OBSERVED" if complete and events else "INCOMPLETE",
             "origin_sha256":hashlib.sha256(c["origin"].encode()).hexdigest(),
             "action_authority":"NONE","proof":"LOCAL_BROWSER_OBSERVATION",
-            "navigations":navigations,"controls":summarize(events,ids),"events":events}
+            "navigations":navigations,"capture_gaps":gaps,"controls":summarize(events,ids),"events":events}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
