@@ -6,6 +6,7 @@ import json
 import re
 import secrets
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -95,6 +96,9 @@ def summarize(events, ids):
                 "lost_after_visible":any(x != "VISIBLE" for x in v[v.index("VISIBLE")+1:]) if "VISIBLE" in v else False}
             for k,v in history.items()}
 
+def config_digest(config):
+    return hashlib.sha256(json.dumps(config,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+
 def watch(config, endpoint):
     c = validate_config(config)
     ep = urlsplit(endpoint)
@@ -167,6 +171,8 @@ def watch(config, endpoint):
     ids = [x["id"] for x in c["controls"]]
     return {"schema":CONTRACT,"status":"OBSERVED" if complete and events else "INCOMPLETE",
             "origin_sha256":hashlib.sha256(c["origin"].encode()).hexdigest(),
+            "config_sha256":config_digest(c),
+            "observed_at":datetime.now(timezone.utc).isoformat(),
             "action_authority":"NONE","proof":"LOCAL_BROWSER_OBSERVATION",
             "navigations":navigations,"capture_gaps":gaps,"controls":summarize(events,ids),"events":events}
 
