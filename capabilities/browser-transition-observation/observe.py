@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import re
+import secrets
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -12,8 +13,8 @@ CONTRACT = "automation.browser-transition-observation/v1"
 ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 STATES = {"ABSENT", "HIDDEN", "VISIBLE", "AMBIGUOUS", "DISABLED", "COVERED"}
 # Only allow control identities and state counts out of the page, never page text.
-PROBE = r"""({controls, origin, key}) => {
-  if (window.top !== window || location.origin !== origin) return null;
+PROBE = r"""({controls, origin, target_url, key}) => {
+  if (window.top !== window || location.origin !== origin || location.href !== target_url) return null;
   if (window[key]) return window[key].drain();
   let previous = '', events = [], overflow = false;
   const state = (selector) => {
@@ -24,7 +25,7 @@ PROBE = r"""({controls, origin, key}) => {
       return r.width > 0 && r.height > 0 && s.visibility === 'visible' &&
         s.display !== 'none' && Number(s.opacity) > 0 &&
         !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
-        el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true});
+        (!el.checkVisibility || el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
     });
     if (!visible.length) return 'HIDDEN';
     if (visible.length !== 1) return 'AMBIGUOUS';
@@ -75,7 +76,7 @@ def validate_config(c):
         ids.add(x["id"])
     return c
 
-def summarize(events, ids, complete):
+def summarize(events, ids):
     history = {k: [] for k in ids}
     for event in events:
         states = event["states"]
@@ -95,8 +96,8 @@ def watch(config, endpoint):
         raise ValueError("NONLOCAL_ENDPOINT")
     from playwright.sync_api import sync_playwright
     events, complete, navigations = [], True, 0
-    key = "__automation_observe_" + hashlib.sha256(str(time.monotonic_ns()).encode()).hexdigest()[:16]
-    args = {"controls":c["controls"], "origin":c["origin"], "key":key}
+    key = "__automation_observe_" + secrets.token_hex(16)
+    args = {"controls":c["controls"], "origin":c["origin"], "target_url":c["target_url"], "key":key}
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp(endpoint, timeout=5000)
         pages = [page for ctx in browser.contexts for page in ctx.pages if page.url == c["target_url"]]
@@ -134,6 +135,11 @@ def watch(config, endpoint):
                     break
                 complete = complete and not batch["overflow"]
                 for e in batch["events"]:
+                    if (type(e.get("t_ms")) is not int or not 0 <= e["t_ms"] <= 2**53-1
+                        or not isinstance(e.get("states"),dict) or set(e["states"]) != {x["id"] for x in c["controls"]}
+                        or any(not isinstance(v,str) or v not in STATES for v in e["states"].values())):
+                        complete = False
+                        continue
                     if len(events) >= 2048:
                         complete = False
                         break
@@ -152,7 +158,7 @@ def watch(config, endpoint):
     return {"schema":CONTRACT,"status":"OBSERVED" if complete and events else "INCOMPLETE",
             "origin_sha256":hashlib.sha256(c["origin"].encode()).hexdigest(),
             "action_authority":"NONE","proof":"LOCAL_BROWSER_OBSERVATION",
-            "navigations":navigations,"controls":summarize(events,ids,complete),"events":events}
+            "navigations":navigations,"controls":summarize(events,ids),"events":events}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
