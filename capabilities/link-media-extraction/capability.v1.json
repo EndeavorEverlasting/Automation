@@ -47,6 +47,6 @@
     "receipt": "capabilities/link-media-extraction/schemas/receipt.v1.json"
   },
   "production_use_path": "UNDECLARED",
-  "proof_ceiling": "Offline saved-page extraction and receipt construction proven with synthetic fixtures. Live Instagram URL extraction and yt-dlp host proof remain open.",
-  "next_transition": "Authorize one public Instagram post URL canary on a host with optional yt-dlp; record typed success or blocked receipt without committing media."
+  "proof_ceiling": "Offline saved-page extraction proven with synthetic fixtures. Live http_meta canary observed for public Instagram post DgBUX6wir9n (og:image preview). yt-dlp host and carousel live coverage remain open.",
+  "next_transition": "Optional yt-dlp host canary and carousel multi-image live coverage; declare production/use path only after promotion boundary is explicit."
 }
