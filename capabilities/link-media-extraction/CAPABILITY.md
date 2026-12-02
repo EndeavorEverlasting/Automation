@@ -72,5 +72,11 @@ python -m unittest discover -s capabilities/link-media-extraction/tests -p 'test
 
 ## Proof ceiling / next gate
 
-**Proved:** synthetic offline saved-page recovery + URL normalization + private output promotion.  
-**Open:** authorized live Instagram URL canary (http_meta and/or yt-dlp) with redacted receipt; production/use path declaration.
+**Proved:**
+- synthetic offline saved-page recovery + URL normalization + private output promotion
+- live `http_meta` canary for public Instagram post `DgBUX6wir9n` → `MEDIA_EXTRACTED` (og:image preview; no cookies/login)
+- Instagram tracking query strip (`evlk`) in source normalization
+
+**Observed limit:** Instagram CDN `og:image` often includes crop/resize `stp=` parameters; removing them without a matching signature returns HTTP 403. Fuller assets remain best recovered via Save Page As / authorized higher-quality adapters.
+
+**Open:** yt-dlp host canary; carousel multi-image live coverage; production/use path declaration.
