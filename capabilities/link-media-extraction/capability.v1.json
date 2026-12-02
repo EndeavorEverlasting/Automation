@@ -1,0 +1,52 @@
+{
+  "schema_version": "automation-capability/v1",
+  "capability_id": "link-media-extraction",
+  "status": "INCUBATING_OFFLINE_CORE_LIVE_ADAPTERS_PENDING",
+  "repository_path": "capabilities/link-media-extraction",
+  "purpose": "Accept a social post HTTPS URL or a locally saved page and extract related photos/media into a private host directory with a SHA-256 receipt.",
+  "semantic_contract": "automation.link-media-extraction/v1",
+  "entrypoint": "capabilities/link-media-extraction/extract_media.py",
+  "core_owns": [
+    "HTTPS source URL normalization and provider classification",
+    "saved-page path validation",
+    "private output directory promotion outside Git",
+    "media deduplication by SHA-256",
+    "typed receipt and fail-closed statuses",
+    "adapter orchestration and strategy selection"
+  ],
+  "adapters_own": [
+    "Chrome/Edge saved HTML + _files media recovery",
+    "HTTP Open Graph / Twitter Card image fetch",
+    "optional yt-dlp video/media download",
+    "provider login, cookies, CAPTCHA/DRM bypass (explicitly out of scope)"
+  ],
+  "adapters": {
+    "saved_page": {
+      "path": "capabilities/link-media-extraction/adapters/saved_page",
+      "mode": "offline",
+      "proof_ceiling": "Synthetic saved Instagram-style HTML+_files fixture recovers post photo and emits receipt. Operator saved-page canary optional."
+    },
+    "http_meta": {
+      "path": "capabilities/link-media-extraction/adapters/http_meta",
+      "mode": "network",
+      "proof_ceiling": "Unit-tested HTML meta parsing only. Live Instagram CDN fetch remains unproven."
+    },
+    "yt_dlp_media": {
+      "path": "capabilities/link-media-extraction/adapters/yt_dlp_media",
+      "mode": "network_optional",
+      "proof_ceiling": "Adapter wiring and typed unavailable/blocked statuses only until live host certification."
+    }
+  },
+  "forbidden_core_assumptions": [
+    "Instagram login or browser profile paths",
+    "meme-only filtering",
+    "commit of downloaded media into public Git",
+    "universal provider access guarantees"
+  ],
+  "schemas": {
+    "receipt": "capabilities/link-media-extraction/schemas/receipt.v1.json"
+  },
+  "production_use_path": "UNDECLARED",
+  "proof_ceiling": "Offline saved-page extraction and receipt construction proven with synthetic fixtures. Live Instagram URL extraction and yt-dlp host proof remain open.",
+  "next_transition": "Authorize one public Instagram post URL canary on a host with optional yt-dlp; record typed success or blocked receipt without committing media."
+}
