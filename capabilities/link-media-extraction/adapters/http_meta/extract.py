@@ -35,6 +35,14 @@ def extract_meta_image_urls(body: str) -> list[str]:
     return urls
 
 
+def source_hint_for_image_url(url: str) -> str:
+    """Label cropped/resized Instagram CDN previews without mutating the signed URL."""
+    lowered = url.lower()
+    if "stp=" in lowered and ("c" in lowered.split("stp=", 1)[-1][:8] or "s640x640" in lowered):
+        return "og:image_preview"
+    return "og:image"
+
+
 def _download(url: str, dest: Path, timeout: int) -> Path:
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "*/*"})
     try:
@@ -98,7 +106,7 @@ def fetch_url_media(url: str, staging_dir: Path, timeout: int = 30) -> list[tupl
             _download(image_url, dest, timeout=timeout)
         except ExtractionError:
             continue
-        results.append((dest, "og:image"))
+        results.append((dest, source_hint_for_image_url(image_url)))
     if not results:
         raise ExtractionError("NO_MEDIA_FOUND")
     return results
