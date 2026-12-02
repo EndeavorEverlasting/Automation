@@ -224,6 +224,23 @@ not silently uninstall, disable or change tasks. Consult the
 before consuming it from another repository. Launcher compliance, due-time
 observation, child-process proof, fullscreen focus and job success are separate.
 
+## Link media extraction (incubating)
+
+Paste an Instagram post/reel URL (or a browser Save Page As HTML + `_files` folder) and recover the related photos/media into a private host directory with a SHA-256 receipt. Owner: [`capabilities/link-media-extraction/CAPABILITY.md`](capabilities/link-media-extraction/CAPABILITY.md). Operator quickstart: [`OPERATOR.md`](capabilities/link-media-extraction/OPERATOR.md). This is photo-first media recovery, separate from transcript insights and video/audio delivery. A live public Instagram `http_meta` canary has been observed; offline saved-page extraction remains the fuller-asset floor.
+
+```powershell
+python capabilities/link-media-extraction/extract_media.py `
+  --url "https://www.instagram.com/p/<shortcode>/" `
+  --output-dir "$env:LOCALAPPDATA\Automation\LinkMedia"
+
+python capabilities/link-media-extraction/extract_media.py `
+  --saved-html "C:\path\to\saved-post.html" `
+  --strategy offline `
+  --output-dir "$env:LOCALAPPDATA\Automation\LinkMedia"
+
+python -m unittest discover -s capabilities/link-media-extraction/tests -p 'test_*.py' -v
+```
+
 ## Local social-media artifact delivery (incubating)
 
 The [media artifact delivery CLI](capabilities/media-transcript-acquisition/ARTIFACT_DELIVERY.md) provides a user-authorized HTTPS URL → local private video, audio, or hybrid files with a SHA-256 receipt (`automation.media-artifact-delivery/v1`). It reuses the existing social source validation and yt-dlp/FFmpeg ecosystem; it does not run scheduled scraping or claim public provider access works without local certification.
