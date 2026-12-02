@@ -14,7 +14,7 @@ import sys
 
 sys.path.insert(0, str(ROOT))
 
-from adapters.http_meta.extract import extract_meta_image_urls
+from adapters.http_meta.extract import extract_meta_image_urls, source_hint_for_image_url
 from adapters.saved_page import extract_from_saved_html
 from core.normalize import NormalizeError, classify_https_source
 from core.promote import checked_output_root
@@ -27,6 +27,14 @@ class NormalizeTests(unittest.TestCase):
         provider, url = classify_https_source("https://www.instagram.com/p/DgNkSUgJtve/?utm=1")
         self.assertEqual(provider, "instagram")
         self.assertEqual(url, "https://www.instagram.com/p/DgNkSUgJtve/")
+
+    def test_strips_instagram_tracking_query(self):
+        provider, url = classify_https_source(
+            "https://www.instagram.com/p/DgBUX6wir9n/?evlk=MTVscmt2YWJlem9paQ=="
+        )
+        self.assertEqual(provider, "instagram")
+        self.assertEqual(url, "https://www.instagram.com/p/DgBUX6wir9n/")
+        self.assertNotIn("evlk", url)
 
     def test_rejects_profile_path(self):
         with self.assertRaises(NormalizeError) as ctx:
@@ -55,6 +63,13 @@ class HttpMetaParseTests(unittest.TestCase):
         '''
         urls = extract_meta_image_urls(body)
         self.assertEqual(urls, ["https://cdn.example/a.jpg", "https://cdn.example/b.png"])
+
+    def test_labels_instagram_preview_urls(self):
+        preview = (
+            "https://cdn.example/x.jpg?stp=c256.0.771.770a_dst-jpg_e35_s640x640_tt6&oh=1"
+        )
+        self.assertEqual(source_hint_for_image_url(preview), "og:image_preview")
+        self.assertEqual(source_hint_for_image_url("https://cdn.example/x.jpg"), "og:image")
 
 
 class CliOfflineTests(unittest.TestCase):
