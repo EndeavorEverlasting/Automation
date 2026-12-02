@@ -226,7 +226,7 @@ observation, child-process proof, fullscreen focus and job success are separate.
 
 ## Link media extraction (incubating)
 
-Paste an Instagram post/reel URL (or a browser Save Page As HTML + `_files` folder) and recover the related photos/media into a private host directory with a SHA-256 receipt. Owner: [`capabilities/link-media-extraction/CAPABILITY.md`](capabilities/link-media-extraction/CAPABILITY.md). This is photo-first media recovery, separate from transcript insights and video/audio delivery. Live Instagram access is not certified yet; offline saved-page extraction is the proved floor.
+Paste an Instagram post/reel URL (or a browser Save Page As HTML + `_files` folder) and recover the related photos/media into a private host directory with a SHA-256 receipt. Owner: [`capabilities/link-media-extraction/CAPABILITY.md`](capabilities/link-media-extraction/CAPABILITY.md). Operator quickstart: [`OPERATOR.md`](capabilities/link-media-extraction/OPERATOR.md). This is photo-first media recovery, separate from transcript insights and video/audio delivery. A live public Instagram `http_meta` canary has been observed; offline saved-page extraction remains the fuller-asset floor.
 
 ```powershell
 python capabilities/link-media-extraction/extract_media.py `
