@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "automation.link-media-extraction.receipt.v1",
+  "title": "Link media extraction receipt",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract",
+    "status",
+    "source",
+    "strategy",
+    "attempts",
+    "artifacts",
+    "proof_ceiling"
+  ],
+  "properties": {
+    "contract": {
+      "const": "automation.link-media-extraction/v1"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "MEDIA_EXTRACTED",
+        "UNRESOLVED_SOURCE_ACCESS",
+        "SOURCE_NOT_ATTACHED",
+        "UNSUPPORTED_OR_INVALID_SOURCE",
+        "UNSUPPORTED_SOURCE_TYPE",
+        "INVALID_SAVED_PAGE",
+        "INVALID_OUTPUT_DIRECTORY",
+        "OUTPUT_INSIDE_REPOSITORY",
+        "ADAPTER_UNAVAILABLE",
+        "PROVIDER_BLOCKED_OR_ERROR",
+        "NO_MEDIA_FOUND"
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["https_url", "saved_html"]
+        },
+        "provider": {
+          "type": ["string", "null"]
+        },
+        "url": {
+          "type": ["string", "null"]
+        },
+        "saved_html": {
+          "type": ["string", "null"]
+        }
+      }
+    },
+    "strategy": {
+      "type": "string",
+      "enum": ["auto", "offline", "http_meta", "yt_dlp"]
+    },
+    "attempts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["adapter", "status"],
+        "properties": {
+          "adapter": { "type": "string" },
+          "status": { "type": "string" },
+          "detail": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["role", "file", "bytes", "sha256", "media_kind"],
+        "properties": {
+          "role": { "type": "string" },
+          "file": { "type": "string" },
+          "bytes": { "type": "integer", "minimum": 1 },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "media_kind": {
+            "type": "string",
+            "enum": ["image", "video", "audio", "other"]
+          },
+          "source_hint": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "output_dir": {
+      "type": ["string", "null"]
+    },
+    "proof_ceiling": {
+      "type": "string"
+    }
+  }
+}
