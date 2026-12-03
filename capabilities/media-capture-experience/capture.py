@@ -135,6 +135,38 @@ def verified_previous_capture(root: Path, mode: str, receipt_name: str | None) -
         return False
 
 
+def _enqueue_on_db(db: sqlite3.Connection, root: Path, provider: str,
+                   canonical: str, mode: str, quality: str,
+                   force: bool, now: int) -> dict:
+    """Caller owns one BEGIN IMMEDIATE transaction, including each batch row."""
+    if not force:
+        existing = db.execute(
+            "SELECT * FROM jobs WHERE url=? AND mode=? AND quality=? "
+            "AND state IN ('queued','running','complete') "
+            "ORDER BY created_at DESC,rowid DESC LIMIT 1",
+            (canonical, mode, quality)
+        ).fetchone()
+        if existing:
+            if existing["state"] != "complete" or verified_previous_capture(
+                root, mode, existing["receipt"]
+            ):
+                return {"contract": CONTRACT, "job_id": existing["id"],
+                        "state": existing["state"], "deduplicated": True}
+            db.execute(
+                "UPDATE jobs SET state='blocked',failure='RECEIPT_INTEGRITY_CHANGED',"
+                "updated_at=? WHERE id=?",
+                (now, existing["id"])
+            )
+    job_id = uuid.uuid4().hex
+    db.execute(
+        "INSERT INTO jobs(id,url,provider,mode,quality,state,created_at,updated_at) "
+        "VALUES (?,?,?,?,?,'queued',?,?)",
+        (job_id, canonical, provider, mode, quality, now, now)
+    )
+    return {"contract": CONTRACT, "job_id": job_id,
+            "state": "queued", "deduplicated": False}
+
+
 def enqueue(root: Path, url: str, mode: str = "video", force: bool = False,
             quality: str = "best") -> dict:
     if mode not in MODES:
@@ -142,39 +174,18 @@ def enqueue(root: Path, url: str, mode: str = "video", force: bool = False,
     if quality not in QUALITIES or (quality != "best" and mode in {"audio", "photos"}):
         raise CaptureError("INVALID_QUALITY")
     provider, canonical = normalize(url)
-    now = int(time.time())
     db = connect(root)
     try:
-        with db:
-            if not force:
-                existing = db.execute(
-                    "SELECT * FROM jobs WHERE url=? AND mode=? AND quality=? "
-                    "AND state IN ('queued','running','complete') ORDER BY created_at DESC LIMIT 1",
-                    (canonical, mode, quality)
-                ).fetchone()
-                if existing:
-                    if existing["state"] != "complete" or verified_previous_capture(
-                        root, mode, existing["receipt"]
-                    ):
-                        return {"contract": CONTRACT, "job_id": existing["id"],
-                                "state": existing["state"], "deduplicated": True}
-                    # A moved or modified artifact must not stay marked COMPLETE.
-                    db.execute(
-                        "UPDATE jobs SET state='blocked',failure='RECEIPT_INTEGRITY_CHANGED',"
-                        "updated_at=? WHERE id=?",
-                        (now, existing["id"])
-                    )
-            job_id = uuid.uuid4().hex
-            db.execute(
-                "INSERT INTO jobs(id,url,provider,mode,quality,state,created_at,updated_at) "
-                "VALUES (?,?,?,?,?,'queued',?,?)",
-                (job_id, canonical, provider, mode, quality, now, now)
-            )
-        return {"contract": CONTRACT, "job_id": job_id,
-                "state": "queued", "deduplicated": False}
+        db.execute("BEGIN IMMEDIATE")
+        result = _enqueue_on_db(db, root, provider, canonical,
+                                mode, quality, force, int(time.time()))
+        db.commit()
+        return result
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
-
 
 def jobs(root: Path, limit: int = 30) -> list[dict]:
     db = connect(root)
@@ -191,7 +202,7 @@ def jobs(root: Path, limit: int = 30) -> list[dict]:
 
 def enqueue_batch(root: Path, source_file: Path, mode: str = "video",
                   quality: str = "best") -> dict:
-    """Validate a whole UTF-8 URL list before mutating the queue."""
+    """All-or-nothing queue admission for a validated UTF-8 URL list."""
     if mode not in MODES:
         raise CaptureError("INVALID_MODE")
     if quality not in QUALITIES or (quality != "best" and mode in {"audio", "photos"}):
@@ -208,16 +219,27 @@ def enqueue_batch(root: Path, source_file: Path, mode: str = "video",
              if line.strip() and not line.lstrip().startswith("#")]
     if not lines or len(lines) > MAX_BATCH_URLS:
         raise CaptureError("INVALID_BATCH_COUNT")
-    # No partial queue population due to malformed source lines.
-    for line in lines:
-        normalize(line)
-    results = [enqueue(root, line, mode, quality=quality) for line in lines]
+    # Validate EVERY source before opening a write transaction; a failure
+    # during insertion rolls the whole batch back, including invalidations.
+    normalized = [normalize(line) for line in lines]
+    db = connect(root)
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
+        results = [_enqueue_on_db(db, root, provider, canonical, mode,
+                                  quality, False, now)
+                   for provider, canonical in normalized]
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
     return {"contract": CONTRACT, "status": "QUEUED",
             "total": len(results),
             "new": sum(not item["deduplicated"] for item in results),
             "deduplicated": sum(item["deduplicated"] for item in results),
             "job_ids": [item["job_id"] for item in results]}
-
 
 def search_history(root: Path, query: str, limit: int = 100) -> list[dict]:
     """Search the complete local queue index, not merely the latest 30 jobs."""
@@ -528,17 +550,45 @@ def server(root: Path, host: str, port: int, cert: str | None, key: str | None) 
     return listener
 
 
+def _version(binary: str | None, flag: str) -> str | None:
+    """Bounded local binary health check; mere PATH presence is not readiness."""
+    if not binary:
+        return None
+    options = {}
+    if os.name == "nt":
+        options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    try:
+        result = subprocess.run(
+            [binary, flag], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, shell=False, timeout=8,
+            check=False, **options
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if result.returncode or not result.stdout or len(result.stdout) > 4096:
+        return None
+    version = result.stdout.decode("utf-8", errors="replace").splitlines()[0].strip()
+    return version[:160] if version else None
+
+
 def doctor() -> dict:
+    yt_version = _version(shutil.which("yt-dlp"), "--version")
+    ff_version = _version(shutil.which("ffmpeg"), "-version")
+    supported = sys.version_info >= (3, 11)
     return {
         "contract": CONTRACT,
-        "python_supported": sys.version_info >= (3, 11),
-        "yt_dlp": bool(shutil.which("yt-dlp")),
-        "ffmpeg": bool(shutil.which("ffmpeg")),
+        "python_supported": supported,
+        "python_version": ".".join(map(str, sys.version_info[:3])),
+        "yt_dlp": bool(yt_version),
+        "yt_dlp_version": yt_version,
+        "ffmpeg": bool(ff_version),
+        "ffmpeg_version": ff_version,
+        "media_ready": supported and bool(yt_version and ff_version),
         "tkinter": importlib.util.find_spec("tkinter") is not None,
         "access": "USER_LAUNCHED_ONLY",
         "network_default": "LOOPBACK_ONLY",
+        "proof_ceiling": "LOCAL_BINARY_PREFLIGHT_NOT_MEDIA_OR_HOST_UI_CERTIFICATION",
     }
-
 
 def gui(root: Path, port: int = 8765) -> int:
     import tkinter as tk
