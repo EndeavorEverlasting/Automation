@@ -25,7 +25,7 @@ MEDIA_EXTENSIONS = frozenset({".mp4", ".webm", ".mkv", ".mov", ".m4a", ".mp3", "
 VIDEO_EXTENSIONS = frozenset({".mp4", ".webm", ".mkv", ".mov"})
 AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".opus", ".ogg"})
 MAX_MB_LIMIT = 2048
-QUALITY = ("best", "small")
+QUALITY = ("best", "small", "direct")
 
 
 class DeliveryError(Exception):
@@ -110,7 +110,8 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
             timeout: int = 300, quality: str = "best") -> tuple[dict, Path]:
     if mode not in {"video", "audio", "hybrid"}:
         raise DeliveryError("INVALID_MODE")
-    if quality not in QUALITY or (mode == "audio" and quality != "best"):
+    if (quality not in QUALITY or (mode == "audio" and quality != "best")
+            or (quality == "direct" and mode != "video")):
         raise DeliveryError("INVALID_QUALITY")
     if not 1 <= max_mb <= MAX_MB_LIMIT or not 10 <= timeout <= 900:
         raise DeliveryError("INVALID_LIMIT")
@@ -122,8 +123,9 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
     delivery_id = uuid.uuid4().hex
     source_id = hashlib.sha256(canonical_url.encode("utf-8")).hexdigest()[:16]
     tool = shutil.which("yt-dlp")
-    # Even video-only output can need FFmpeg to merge separately streamed audio/video.
-    ffmpeg = shutil.which("ffmpeg")
+    # Explicit direct mode never resolves a host media executable.
+    direct = quality == "direct"
+    ffmpeg = None if direct else shutil.which("ffmpeg")
     private_directory(root)
     packet = {"contract": CONTRACT,
               "status": "BLOCKED",
@@ -136,7 +138,7 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
         packet["failure"] = "YTDLP_UNAVAILABLE"
         write_receipt(failpath, packet)
         return packet, failpath
-    if not ffmpeg:
+    if not direct and not ffmpeg:
         packet["failure"] = "FFMPEG_UNAVAILABLE"
         write_receipt(failpath, packet)
         return packet, failpath
@@ -151,15 +153,26 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
             "--max-filesize", str(max_mb) + "M",
             "-o", str(stage / "source.%(ext)s"),
         ]
-        if mode == "audio":
+        if direct:
+            # One already-muxed HTTPS MP4 only; never choose a split stream,
+            # manifest downloader, format conversion, or automatic fixup.
+            command += ["-f", "b[protocol=https][ext=mp4]",
+                        "--downloader", "native", "--fixup", "never"]
+        elif mode == "audio":
             command += ["-x", "--audio-format", "mp3", "-f", "bestaudio/best"]
         else:
             fmt = ("bv*[height<=480]+ba/b[height<=480]/b"
                    if quality == "small" else "bv*+ba/b")
             command += ["-f", fmt, "--merge-output-format", "mp4"]
         # Final argument is the strictly normalized, allowlisted HTTPS URL.
-        command.append(canonical_url)
-        run_process(command, timeout)
+        if direct:
+            # Give yt-dlp an explicit empty tool directory instead of PATH.
+            # This is defense in depth, not a process sandbox or trust in arbitrary plugins.
+            with tempfile.TemporaryDirectory(prefix=".no-media-tools-", dir=stage) as empty:
+                run_process(command + ["--ffmpeg-location", empty, canonical_url], timeout)
+        else:
+            command.append(canonical_url)
+            run_process(command, timeout)
         max_bytes = max_mb * 1024 * 1024
         if mode == "audio":
             source = find_media(stage, AUDIO_EXTENSIONS)
@@ -167,7 +180,7 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
             source.rename(target)
             packet["artifacts"].append(describe_file(target, "audio", max_bytes))
         else:
-            source = find_media(stage, VIDEO_EXTENSIONS)
+            source = find_media(stage, frozenset({".mp4"}) if direct else VIDEO_EXTENSIONS)
             target = stage / ("video" + source.suffix.lower())
             source.rename(target)
             packet["artifacts"].append(describe_file(target, "video", max_bytes))
@@ -201,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="Authorized public HTTPS social-media URL")
     parser.add_argument("--mode", choices=["video", "audio", "hybrid"], default="video")
-    parser.add_argument("--quality", choices=QUALITY, default="best", help="Best available or smaller 480p-preferred video")
+    parser.add_argument("--quality", choices=QUALITY, default="best", help="Best, smaller 480p-preferred, or direct HTTPS MP4 without media-tool postprocessing")
     parser.add_argument("--output-dir", required=True, type=Path,
                         help="Private host directory OUTSIDE any source repository")
     parser.add_argument("--max-mb", type=int, default=500)

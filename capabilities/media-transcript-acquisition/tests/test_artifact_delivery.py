@@ -73,9 +73,62 @@ class ArtifactDeliveryTests(unittest.TestCase):
         self.assertIn("bv*[height<=480]+ba/b[height<=480]/b", selected)
         self.assertEqual(json.loads(receipt.read_text())["quality"], "small")
 
+    def test_direct_video_avoids_media_tool_lookup_and_postprocessing(self):
+        from jsonschema import Draft202012Validator
+        calls = []
+        def lookup(name):
+            self.assertEqual(name, "yt-dlp")
+            return "/test/yt-dlp"
+
+        def direct_runner(argv, **kwargs):
+            calls.append(argv)
+            self.assertEqual(argv[argv.index("-f") + 1], "b[protocol=https][ext=mp4]")
+            self.assertEqual(argv[argv.index("--fixup") + 1], "never")
+            self.assertEqual(argv[argv.index("--downloader") + 1], "native")
+            directory = Path(argv[argv.index("--ffmpeg-location") + 1])
+            self.assertTrue(directory.is_dir())
+            self.assertEqual(list(directory.iterdir()), [])
+            self.assertNotIn("--merge-output-format", argv)
+            self.assertNotIn("-x", argv)
+            self.assertEqual(argv[-1], "https://www.instagram.com/reel/DfOrNZxJkHI")
+            return self.runner(argv, **kwargs)
+
+        with patch.object(d.shutil, "which", side_effect=lookup), \
+             patch.object(d.subprocess, "run", side_effect=direct_runner):
+            packet, receipt = d.capture(self.url, "video", self.out, quality="direct")
+        self.assertEqual(packet["status"], "DELIVERED")
+        self.assertEqual(packet["quality"], "direct")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(sorted(p.name for p in receipt.parent.iterdir()), ["receipt.json", "video.mp4"])
+        schema = json.loads((ROOT / "schemas/media-artifact-delivery.v1.schema.json").read_text())
+        Draft202012Validator(schema).validate(packet)
+        self.assertFalse(Draft202012Validator(schema).is_valid(dict(packet, mode="audio")))
+        self.assertFalse(Draft202012Validator(schema).is_valid(dict(packet, mode="audio", quality="small")))
+
+    def test_direct_unavailable_format_does_not_fall_back(self):
+        with patch.object(d.shutil, "which", return_value="/test/yt-dlp") as lookup, \
+             patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)) as run:
+            packet, receipt = d.capture(self.url, "video", self.out, quality="direct")
+        lookup.assert_called_once_with("yt-dlp")
+        self.assertEqual(run.call_count, 1)
+        self.assertEqual(packet["failure"], "PROVIDER_OR_PROCESS_ERROR")
+        self.assertTrue(receipt.is_file())
+        self.assertFalse(list(self.out.glob("media-*")))
+        self.assertFalse(list(self.out.glob(".media-acquire-*")))
+
+    def test_direct_non_mp4_is_not_promoted(self):
+        def wrong_format(argv, **kwargs):
+            Path(argv[argv.index("-o") + 1].replace("%(ext)s", "webm")).write_bytes(b"fixture")
+            return subprocess.CompletedProcess(argv, 0)
+        with patch.object(d.shutil, "which", return_value="/test/yt-dlp"), \
+             patch.object(d.subprocess, "run", side_effect=wrong_format):
+            packet, _ = d.capture(self.url, "video", self.out, quality="direct")
+        self.assertEqual(packet["failure"], "MEDIA_NOT_PRODUCED")
+        self.assertFalse(list(self.out.glob("media-*")))
+
     def test_quality_fails_closed_for_invalid_options(self):
         for mode, quality in (("video", "unsafe"), ("audio", "small"),
-                              ("hybrid", "maximum"), ("video", "")):
+                              ("hybrid", "maximum"), ("hybrid", "direct"), ("audio", "direct"), ("video", "")):
             with self.subTest(mode=mode, quality=quality), self.assertRaises(d.DeliveryError):
                 d.capture(self.url, mode, self.out, quality=quality)
 
