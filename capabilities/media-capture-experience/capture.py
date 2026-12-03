@@ -98,6 +98,43 @@ def normalize(url: str) -> tuple[str, str]:
     return provider, canonical
 
 
+def verified_previous_capture(root: Path, mode: str, receipt_name: str | None) -> bool:
+    """A historical COMPLETE row is not proof after files are moved or tampered.
+
+    Inspect the engine receipt again, using the same trusted SHA-256 verification
+    that gates an initially completed capture. Never return untrusted raw errors.
+    """
+    if not isinstance(receipt_name, str) or not receipt_name:
+        return False
+    try:
+        candidate = Path(receipt_name)
+        if candidate.is_symlink() or not candidate.is_file():
+            return False
+        receipt = candidate.resolve()
+        if not receipt.is_relative_to(checked_root(root)) or receipt.name != "receipt.json":
+            return False
+        if mode == "photos":
+            packet = json.loads(receipt.read_text(encoding="utf-8"))
+            if not isinstance(packet, dict):
+                return False
+            verify_photos(packet, checked_root(root))
+            return True
+        opts = {}
+        if os.name == "nt":
+            opts["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+        result = subprocess.run(
+            [sys.executable, str(VIDEO / "host_app.py"), "verify", "--receipt", str(receipt)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            shell=False, check=False, timeout=35, **opts
+        )
+        if result.returncode or len(result.stdout) > 64_000:
+            return False
+        checked = json.loads(result.stdout)
+        return isinstance(checked, dict) and checked.get("status") == "VERIFIED"
+    except (CaptureError, OSError, UnicodeError, ValueError, TypeError, subprocess.TimeoutExpired):
+        return False
+
+
 def enqueue(root: Path, url: str, mode: str = "video", force: bool = False,
             quality: str = "best") -> dict:
     if mode not in MODES:
@@ -115,11 +152,18 @@ def enqueue(root: Path, url: str, mode: str = "video", force: bool = False,
                     "AND state IN ('queued','running','complete') ORDER BY created_at DESC LIMIT 1",
                     (canonical, mode, quality)
                 ).fetchone()
-                if existing and (existing["state"] != "complete" or (
-                    existing["receipt"] and Path(existing["receipt"]).is_file()
-                )):
-                    return {"contract": CONTRACT, "job_id": existing["id"],
-                            "state": existing["state"], "deduplicated": True}
+                if existing:
+                    if existing["state"] != "complete" or verified_previous_capture(
+                        root, mode, existing["receipt"]
+                    ):
+                        return {"contract": CONTRACT, "job_id": existing["id"],
+                                "state": existing["state"], "deduplicated": True}
+                    # A moved or modified artifact must not stay marked COMPLETE.
+                    db.execute(
+                        "UPDATE jobs SET state='blocked',failure='RECEIPT_INTEGRITY_CHANGED',"
+                        "updated_at=? WHERE id=?",
+                        (now, existing["id"])
+                    )
             job_id = uuid.uuid4().hex
             db.execute(
                 "INSERT INTO jobs(id,url,provider,mode,quality,state,created_at,updated_at) "
@@ -300,6 +344,8 @@ def execute(job: dict, root: Path) -> Path:
         packet = json.loads(result.stdout)
     except (ValueError, TypeError):
         raise CaptureError("INVALID_ENGINE_RESPONSE") from None
+    if not isinstance(packet, dict):
+        raise CaptureError("INVALID_ENGINE_RESPONSE")
     if result.returncode or packet.get("status") not in {"DELIVERED", "MEDIA_EXTRACTED"}:
         # Do not persist arbitrary provider stderr, source URLs or error text.
         failure = packet.get("failure") if isinstance(packet, dict) else None
@@ -312,15 +358,24 @@ def execute(job: dict, root: Path) -> Path:
     receipt = Path(packet.get("receipt", ""))
     if not receipt.resolve().is_relative_to(directory.resolve()):
         raise CaptureError("UNTRUSTED_RECEIPT_PATH")
-    probe = subprocess.run(
-        [sys.executable, str(VIDEO / "host_app.py"), "verify", "--receipt", str(receipt)],
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
-        check=False, shell=False, **options
-    )
+    try:
+        probe = subprocess.run(
+            [sys.executable, str(VIDEO / "host_app.py"), "verify", "--receipt", str(receipt)],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30,
+            check=False, shell=False, **options
+        )
+    except subprocess.TimeoutExpired:
+        raise CaptureError("RECEIPT_VERIFICATION_TIMEOUT") from None
+    except OSError:
+        raise CaptureError("RECEIPT_VERIFICATION_UNAVAILABLE") from None
+    if len(probe.stdout) > 64_000:
+        raise CaptureError("INVALID_VERIFICATION")
     try:
         verified = json.loads(probe.stdout)
     except ValueError:
         raise CaptureError("INVALID_VERIFICATION") from None
+    if not isinstance(verified, dict):
+        raise CaptureError("INVALID_VERIFICATION")
     if probe.returncode or verified.get("status") != "VERIFIED":
         raise CaptureError("ARTIFACT_MISMATCH")
     return receipt
@@ -599,7 +654,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "enqueue":
             packet = enqueue(args.output_dir, args.url, args.mode, args.force, args.quality)
         elif args.command == "run":
-            packet = {"contract": CONTRACT, "results": work_all(args.output_dir)}
+            results = work_all(args.output_dir)
+            packet = {"contract": CONTRACT, "status": (
+                "COMPLETED" if all(r["state"] == "complete" for r in results)
+                else "BLOCKED"
+            ), "results": results}
         elif args.command == "history":
             packet = {"contract": CONTRACT, "jobs": jobs(args.output_dir)}
         elif args.command == "search":
@@ -627,7 +686,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(packet))
         return 2
     print(json.dumps(packet, indent=2))
-    return 0
+    return (2 if args.command == "run" and packet["status"] == "BLOCKED" else 0)
 
 
 if __name__ == "__main__":
