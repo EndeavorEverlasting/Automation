@@ -47,8 +47,8 @@
     "Windows and Linux evidence, privacy-safe receipts",
     "PR exact-head tests, independent review, main integration readback, local host certification"
   ],
-  "state": "REPLACEMENT_IMPLEMENTED_WINDOWS_MF_AND_HOST_REMOVAL_OBSERVED_MERGE_PENDING",
-  "proof_ceiling": "Source, unit, Linux GStreamer and Windows Media Foundation live-decode observed; host Gyan.FFmpeg.Essentials removed; NordVPN rescan and main merge still pending",
+  "state": "MAIN_MERGED_WINDOWS_HOST_PROCESS_TREE_OBSERVED_NORDVPN_RESCAN_PENDING",
+  "proof_ceiling": "Source, unit, Linux GStreamer, Windows MF live-decode, main merge, host package removal, and Windows hybrid/best process-tree (no ffmpeg/ffprobe binaries) observed; NordVPN vulnerability rescan clear and Linux Mint host lane still pending",
   "implementation": {
     "container_engine": "capabilities/media-engine/media_isobmff.py",
     "frame_backends": {
@@ -78,10 +78,10 @@
     "tests_executed": "OBSERVED_LINUX_INCLUDING_LIVE_GSTREAMER_H264_DECODE",
     "static_audit_zero_references": "OBSERVED",
     "windows_media_foundation_live": "OBSERVED_AUTOMATION_MF_LIVE_TEST_ON_HOST",
-    "main_merged": "NOT_YET_OBSERVED",
+    "main_merged": "OBSERVED_PR65_97f7198",
     "host_package_identified": "OBSERVED_WINGET_Gyan.FFmpeg.Essentials_9.0.2",
     "binary_removed": "OBSERVED_SETTINGS_UNINSTALL_AND_HOST_INVENTORY_EMPTY",
     "scanner_clear": "NOT_YET_OBSERVED",
-    "runtime_process_trace": "NOT_YET_OBSERVED"
+    "runtime_process_trace": "OBSERVED_WINDOWS_HYBRID_BEST_NO_FFMPEG_BINARY"
   }
 }
