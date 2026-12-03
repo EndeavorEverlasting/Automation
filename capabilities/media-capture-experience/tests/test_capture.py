@@ -43,7 +43,7 @@ class CaptureExperienceTests(unittest.TestCase):
  mode TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
  receipt TEXT, failure TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 )""")
-        database.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?)",
+        database.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?)",
                          ("a" * 32, "https://www.instagram.com/p/abc/", "instagram",
                           "video", "queued", 0, None, None, 1, 1))
         database.commit()
