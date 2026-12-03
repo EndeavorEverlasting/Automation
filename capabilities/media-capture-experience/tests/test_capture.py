@@ -81,7 +81,7 @@ class CaptureExperienceTests(unittest.TestCase):
                                  "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}]}
         receipt = directory / "receipt.json"
         receipt.write_text(json.dumps(packet))
-        self.assertEqual(m.verify_photos(packet, self.root), receipt)
+        self.assertEqual(m.verify_photos(packet, self.root).resolve(), receipt.resolve())
         path.write_bytes(b"tampered")
         with self.assertRaises(m.CaptureError):
             m.verify_photos(packet, self.root)
