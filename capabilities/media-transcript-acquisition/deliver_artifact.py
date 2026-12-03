@@ -25,6 +25,7 @@ MEDIA_EXTENSIONS = frozenset({".mp4", ".webm", ".mkv", ".mov", ".m4a", ".mp3", "
 VIDEO_EXTENSIONS = frozenset({".mp4", ".webm", ".mkv", ".mov"})
 AUDIO_EXTENSIONS = frozenset({".mp3", ".m4a", ".opus", ".ogg"})
 MAX_MB_LIMIT = 2048
+QUALITY = ("best", "small")
 
 
 class DeliveryError(Exception):
@@ -106,9 +107,11 @@ def write_receipt(path: Path, packet: dict) -> None:
 
 
 def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
-            timeout: int = 300) -> tuple[dict, Path]:
+            timeout: int = 300, quality: str = "best") -> tuple[dict, Path]:
     if mode not in {"video", "audio", "hybrid"}:
         raise DeliveryError("INVALID_MODE")
+    if quality not in QUALITY or (mode == "audio" and quality != "best"):
+        raise DeliveryError("INVALID_QUALITY")
     if not 1 <= max_mb <= MAX_MB_LIMIT or not 10 <= timeout <= 900:
         raise DeliveryError("INVALID_LIMIT")
     try:
@@ -126,7 +129,7 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
               "status": "BLOCKED",
               "delivery_id": delivery_id,
               "source": {"provider": provider, "url": canonical_url, "id_sha256_prefix": source_id},
-              "mode": mode, "artifacts": [], "failure": None,
+              "mode": mode, "quality": quality, "artifacts": [], "failure": None,
               "proof_ceiling": "NO_ARTIFACT_DELIVERED"}
     failpath = root / ("failed-" + delivery_id + ".receipt.json")
     if not tool:
@@ -151,7 +154,9 @@ def capture(url: str, mode: str, output_dir: Path, max_mb: int = 500,
         if mode == "audio":
             command += ["-x", "--audio-format", "mp3", "-f", "bestaudio/best"]
         else:
-            command += ["-f", "bv*+ba/b", "--merge-output-format", "mp4"]
+            fmt = ("bv*[height<=480]+ba/b[height<=480]/b"
+                   if quality == "small" else "bv*+ba/b")
+            command += ["-f", fmt, "--merge-output-format", "mp4"]
         # Final argument is the strictly normalized, allowlisted HTTPS URL.
         command.append(canonical_url)
         run_process(command, timeout)
@@ -196,13 +201,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="Authorized public HTTPS social-media URL")
     parser.add_argument("--mode", choices=["video", "audio", "hybrid"], default="video")
+    parser.add_argument("--quality", choices=QUALITY, default="best", help="Best available or smaller 480p-preferred video")
     parser.add_argument("--output-dir", required=True, type=Path,
                         help="Private host directory OUTSIDE any source repository")
     parser.add_argument("--max-mb", type=int, default=500)
     parser.add_argument("--timeout", type=int, default=300, help="Seconds, 10-900")
     a = parser.parse_args(argv)
     try:
-        packet, receipt = capture(a.url, a.mode, a.output_dir, a.max_mb, a.timeout)
+        packet, receipt = capture(a.url, a.mode, a.output_dir, a.max_mb, a.timeout, a.quality)
     except DeliveryError as exc:
         print(json.dumps({"status": "BLOCKED", "failure": exc.status}))
         return 2
