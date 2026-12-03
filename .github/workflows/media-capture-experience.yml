@@ -1,0 +1,40 @@
+name: Media capture experience
+on:
+  pull_request:
+    paths:
+      - "capabilities/media-capture-experience/**"
+      - ".github/workflows/media-capture-experience.yml"
+  push:
+    paths:
+      - "capabilities/media-capture-experience/**"
+      - ".github/workflows/media-capture-experience.yml"
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Queue, source validation, pairing, and receipt tests
+        run: python -m unittest discover -s capabilities/media-capture-experience/tests -v
+      - name: CLI smoke
+        run: python capabilities/media-capture-experience/capture.py doctor
+      - name: Windows launcher help
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          & .\capabilities\media-capture-experience\Run-Media-Capture.cmd --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Linux launcher help
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sh capabilities/media-capture-experience/run-media-capture.sh --help

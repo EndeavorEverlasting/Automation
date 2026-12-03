@@ -1,0 +1,156 @@
+"""Offline acceptance for the human-facing queue, bridge, and receipt governance."""
+from __future__ import annotations
+
+import importlib.util
+import hashlib
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("media_capture_experience", ROOT / "capture.py")
+m = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(m)
+
+
+class CaptureExperienceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name) / "media"
+        self.url = "https://www.instagram.com/reel/DgBUX6wir9n/?igsh=test"
+
+    def test_source_allowlist_and_canonical_dedup(self):
+        first = m.enqueue(self.root, self.url, "video")
+        duplicate = m.enqueue(self.root, "https://www.instagram.com/reel/DgBUX6wir9n/", "video")
+        other = m.enqueue(self.root, self.url, "photos")
+        self.assertFalse(first["deduplicated"])
+        self.assertEqual(first["job_id"], duplicate["job_id"])
+        self.assertTrue(duplicate["deduplicated"])
+        self.assertNotEqual(first["job_id"], other["job_id"])
+        for bad in ("file:///etc/passwd", "http://instagram.com/reel/123/",
+                    "https://instagram.com.evil.com/reel/123/",
+                    "https://user:pass@instagram.com/reel/123/",
+                    "https://instagram.com/accounts/login/", "https://instagram.com:abc/p/x/"):
+            with self.subTest(bad=bad), self.assertRaises(m.CaptureError):
+                m.enqueue(self.root, bad)
+
+    def test_claim_complete_and_explicit_retake(self):
+        item = m.enqueue(self.root, self.url)
+        claimed = m.claim(self.root)
+        self.assertEqual(claimed["id"], item["job_id"])
+        self.assertIsNone(m.claim(self.root))
+        output = self.root / "proof.json"
+        output.write_text("{}")
+        m.finish(self.root, claimed["id"], "complete", str(output), None)
+        self.assertTrue(m.enqueue(self.root, self.url)["deduplicated"])
+        again = m.enqueue(self.root, self.url, force=True)
+        self.assertNotEqual(again["job_id"], item["job_id"])
+
+    def test_worker_does_not_claim_success_without_receipt(self):
+        item = m.enqueue(self.root, self.url)
+        with patch.object(m, "execute", side_effect=m.CaptureError("SOURCE_UNAVAILABLE")):
+            result = m.work_once(self.root)
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(m.jobs(self.root)[0]["state"], "blocked")
+        self.assertEqual(m.jobs(self.root)[0]["failure"], "SOURCE_UNAVAILABLE")
+        self.assertIsNone(m.jobs(self.root)[0]["receipt"])
+
+    def test_worker_records_real_receipt_path_only_after_execute(self):
+        item = m.enqueue(self.root, self.url)
+        proof = self.root / "done.json"
+        proof.parent.mkdir(parents=True)
+        proof.write_text("{}")
+        with patch.object(m, "execute", return_value=proof):
+            result = m.work_once(self.root)
+        self.assertEqual(result["state"], "complete")
+        self.assertEqual(m.jobs(self.root)[0]["receipt"], str(proof))
+
+    def test_photo_hash_checks_and_fail_closed_on_tamper(self):
+        directory = self.root / "media-run"
+        directory.mkdir(parents=True)
+        path = directory / "image-01.jpg"
+        path.write_bytes(b"synthetic photo")
+        packet = {"status": "MEDIA_EXTRACTED", "output_dir": str(directory),
+                  "artifacts": [{"file": path.name, "bytes": path.stat().st_size,
+                                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}]}
+        receipt = directory / "receipt.json"
+        receipt.write_text(json.dumps(packet))
+        self.assertEqual(m.verify_photos(packet, self.root), receipt)
+        path.write_bytes(b"tampered")
+        with self.assertRaises(m.CaptureError):
+            m.verify_photos(packet, self.root)
+        bad = dict(packet, output_dir=str(Path(self.tmp.name) / "other"))
+        with self.assertRaises(m.CaptureError):
+            m.verify_photos(bad, self.root)
+
+    def test_queue_secrets_are_private_local_and_unprinted(self):
+        a = m.token(self.root)
+        self.assertEqual(a, m.token(self.root))
+        self.assertGreaterEqual(len(a), 40)
+        self.assertNotIn(a, json.dumps(m.jobs(self.root)))
+
+    def test_remote_listener_requires_tls(self):
+        with self.assertRaises(m.CaptureError) as ctx:
+            m.server(self.root, "0.0.0.0", 8765, None, None)
+        self.assertEqual(ctx.exception.status, "TLS_REQUIRED_FOR_REMOTE_BRIDGE")
+
+
+class BridgeTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.bridge = m.Bridge(("127.0.0.1", 0), self.root)
+        self.thread = threading.Thread(target=self.bridge.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.bridge.server_close)
+        self.addCleanup(self.bridge.shutdown)
+        self.base = "http://127.0.0.1:" + str(self.bridge.server_port)
+
+    def post(self, headers, data=None):
+        body = json.dumps(data if data is not None else {
+            "url": "https://www.instagram.com/p/DgBUX6wir9n/", "mode": "photos"
+        }).encode("utf-8")
+        req = Request(self.base + "/enqueue", data=body, method="POST",
+                      headers={"Content-Type": "application/json", **headers})
+        return urlopen(req, timeout=3)
+
+    def test_bridge_requires_pair_token(self):
+        with self.assertRaises(HTTPError) as context:
+            self.post({})
+        self.assertEqual(context.exception.code, 403)
+
+    def test_browser_origin_cannot_trigger_download(self):
+        with self.assertRaises(HTTPError) as context:
+            self.post({"Authorization": "Bearer " + self.bridge.secret,
+                       "Origin": "https://attacker.example"})
+        self.assertEqual(context.exception.code, 403)
+        self.assertEqual(m.jobs(self.root), [])
+
+    def test_paired_browser_enqueue(self):
+        with patch.object(self.bridge, "start_worker") as worker:
+            result = self.post({"Authorization": "Bearer " + self.bridge.secret,
+                                "Origin": "chrome-extension://example123"})
+            packet = json.loads(result.read())
+        self.assertEqual(result.status, 202)
+        self.assertEqual(packet["state"], "queued")
+        self.assertEqual(len(m.jobs(self.root)), 1)
+        worker.assert_called_once()
+
+    def test_history_authorization_and_path_is_private(self):
+        with self.assertRaises(HTTPError):
+            urlopen(self.base + "/history", timeout=3)
+        req = Request(self.base + "/history", headers={
+            "Authorization": "Bearer " + self.bridge.secret})
+        response = json.loads(urlopen(req, timeout=3).read())
+        self.assertEqual(response["jobs"], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

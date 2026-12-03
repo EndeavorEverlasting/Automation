@@ -1,0 +1,13 @@
+const url = document.getElementById("url");
+const status = document.getElementById("status");
+chrome.tabs.query({active: true, currentWindow: true}).then(tabs => {
+  if (tabs[0]?.url?.startsWith("https://")) url.value = tabs[0].url;
+});
+document.getElementById("save").addEventListener("click", async () => {
+  status.textContent = "Sending to the local queue...";
+  const result = await chrome.runtime.sendMessage({
+    action: "enqueue", url: url.value, mode: document.getElementById("mode").value
+  });
+  status.textContent = result?.ok ? "Queued " + result.packet.job_id.slice(0, 8)
+                                   : (result?.error || "Local bridge unavailable.");
+});
