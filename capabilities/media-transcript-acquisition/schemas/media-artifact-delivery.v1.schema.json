@@ -114,9 +114,10 @@
     "quality": {
       "enum": [
         "best",
-        "small"
+        "small",
+        "direct"
       ],
-      "description": "Requested video quality preference; best when absent on legacy receipts"
+      "description": "Requested video delivery preference; direct selects an already-muxed HTTPS MP4 without FFmpeg postprocessing; best when absent on legacy receipts"
     }
   },
   "allOf": [
@@ -184,6 +185,38 @@
           "artifacts": {
             "minItems": 2,
             "maxItems": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "quality": {
+            "const": "direct"
+          }
+        },
+        "required": [
+          "quality"
+        ]
+      },
+      "then": {
+        "properties": {
+          "mode": {
+            "const": "video"
+          },
+          "artifacts": {
+            "maxItems": 1,
+            "items": {
+              "properties": {
+                "role": {
+                  "const": "video"
+                },
+                "file": {
+                  "const": "video.mp4"
+                }
+              }
+            }
           }
         }
       }

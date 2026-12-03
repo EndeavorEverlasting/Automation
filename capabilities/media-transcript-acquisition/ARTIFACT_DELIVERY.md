@@ -5,7 +5,7 @@ Purpose: user-authorized, accessible HTTPS social video URLs → private host vi
 
 ## CLI on the host
 
-Install Python 3.11+, current yt-dlp, and FFmpeg for all capture modes (including video stream merging). Clone does not install or start anything.
+Install Python 3.11+ and a current trusted yt-dlp. Best/small video, MP3 audio and hybrid still require a patched FFmpeg. Clone does not install or start anything.
 
     python capabilities/media-transcript-acquisition/deliver_artifact.py --url "https://www.youtube.com/shorts/pl0EltNU5p0" --mode video --output-dir "$env:LOCALAPPDATA\Automation\MediaDelivery"
     python capabilities/media-transcript-acquisition/deliver_artifact.py --url "https://www.youtube.com/shorts/pl0EltNU5p0" --mode hybrid --output-dir "$env:LOCALAPPDATA\Automation\MediaDelivery"
@@ -19,7 +19,7 @@ Modes: video = video file, audio = MP3 via yt-dlp + FFmpeg, hybrid = one downloa
 - Output must be outside Git. A private staging directory is promoted only after valid nonempty file and SHA-256 verification. Failed staging is deleted. External process stdout/stderr is suppressed; no secrets or provider errors are persisted.
 - No shell, hidden Windows child process flags, closed stdin, no scheduler installation, no upload, no proxy, no provider token, no cross-boundary transport. Scheduled/fullscreen silence requires separate local certification.
 - --max-mb default 500, allowed 1–2048; --timeout default 300 seconds, allowed 10–900. The size cap is checked after download too; an in-progress failed download can still consume temporary disk.
-- All capture modes require FFmpeg for consistent video/audio merging and postprocessing. Real codecs and streams may vary and fail; no guarantee of universal access or archival quality.
+- Best/small capture modes require FFmpeg for merging/postprocessing. Explicit direct video mode requests a single already-muxed HTTPS MP4 with native download, disabled fixups, and an empty FFmpeg location. If no such format is available, it fails rather than falling back. No guarantee of universal access, archival quality, or safe media bytes.
 - Statuses include YTDLP_UNAVAILABLE, FFMPEG_UNAVAILABLE, PROVIDER_OR_PROCESS_ERROR, PROCESS_TIMEOUT, MEDIA_NOT_PRODUCED, ARTIFACT_TOO_LARGE, EMPTY_ARTIFACT, AUDIO_EXTRACTION_FAILED, OUTPUT_INSIDE_REPOSITORY and invalid-source/limit states.
 
 ## P97 prior-art and solved-base disposition
@@ -45,3 +45,11 @@ To certify locally, record interpreter, yt-dlp and FFmpeg versions; run one auth
 ## Seam review
 
 Owner: Automation media-transcript-acquisition. Consumer knows only URL, mode, a private output directory, installed optional binaries and the versioned receipt. It does not depend on TokenCorridor internals, private topology or provider credentials. Existing acquire.py/social_insights.py and scheduler remain canonical and unchanged. Proof ceiling: source-level implementation and offline CI only until provider/host observed.
+
+## Dependency reduction and security lifecycle
+
+Use the existing delivery CLI with `--mode video --quality direct` for an already-muxed HTTPS MP4 when conversion is unnecessary. This opt-in does not silently replace the existing best/small settings. The direct selector excludes segmented manifests and split audio/video; the engine does not resolve FFmpeg from PATH and asks yt-dlp not to fix up files. A successful receipt identifies the requested quality, not proof of media safety. This is not a sandbox; trusted, updated yt-dlp and OS controls are still needed. Do not open untrusted media merely because its hash matches.
+
+Remaining dependency owner: the same capability, not a new scraper or a blanket FFmpeg fork. Inventory the actual installed and bundled FFmpeg/FFprobe paths and hashes; use vendor advisories and patched versions (including distro backports), not a guessed version threshold. Never suppress a security scanner finding to satisfy a readiness gate. Keep affected conversions paused until the actual finding is resolved. No automatic uninstall, account changes, or private receipts in Git.
+
+Next integration: migrate the host app and capture experience through their current writers, including direct-only readiness separate from transcode readiness. For advanced workloads evaluate native Windows Media Foundation / platform APIs and maintained narrowly scoped open-source muxers/encoders against MP3, split-stream, frame and metadata parity. A fork inherits upstream CVEs; only adopt a maintained fork or pinned build with verified fixes, licensing, provenance, advisory monitoring, least-privilege isolation and regression tests. Retire FFmpeg paths only after real parity. Certify direct capture with a real supported downloader and a process-tree trace proving no FFmpeg/FFprobe process, no fallback on absent format, no playback, verified local output, and exact version/hash evidence. Extend existing host certification issue #48; do not claim native-host proof from synthetic tests.
