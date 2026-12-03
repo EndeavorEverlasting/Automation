@@ -92,8 +92,11 @@ public final class ShareActivity extends Activity {
             }
             prefs.edit().putString("endpoint", address).putString("token", secret).apply();
             status.setText("Sending to the paired computer...");
-            new Thread(() -> deliver(address, secret, source, (String) mode.getSelectedItem(),
-                    (String) quality.getSelectedItem())).start();
+            String selectedMode = (String) mode.getSelectedItem();
+            String selectedQuality = ("audio".equals(selectedMode) || "photos".equals(selectedMode))
+                    ? "best" : (String) quality.getSelectedItem();
+            new Thread(() -> deliver(address, secret, source, selectedMode,
+                    selectedQuality)).start();
         });
     }
 
