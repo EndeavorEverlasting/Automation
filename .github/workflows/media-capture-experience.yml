@@ -2,10 +2,12 @@ name: Media capture experience
 on:
   pull_request:
     paths:
+      - "capabilities/media-engine/**"
       - "capabilities/media-capture-experience/**"
       - ".github/workflows/media-capture-experience.yml"
   push:
     paths:
+      - "capabilities/media-engine/**"
       - "capabilities/media-capture-experience/**"
       - ".github/workflows/media-capture-experience.yml"
 permissions:

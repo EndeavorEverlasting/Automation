@@ -123,12 +123,20 @@ class MediaHostTests(unittest.TestCase):
         self.assertEqual(info["ready_modes"], [])
         self.assertFalse(info["yt_dlp"]["available"])
 
-    def test_doctor_requires_ffmpeg_for_video_merge(self):
-        with patch.object(h.shutil, "which", side_effect=lambda name: "/test/ytdlp" if name == "yt-dlp" else None), \
+    def test_doctor_needs_no_legacy_media_tool(self):
+        looked_up = []
+        def which(name):
+            looked_up.append(name)
+            return "/test/ytdlp" if name == "yt-dlp" else None
+        with patch.object(h.shutil, "which", side_effect=which), \
              patch.object(h, "tool_version", return_value="2026.10.01"):
             info = h.doctor()
-        self.assertEqual(info["ready_modes"], [])
-        self.assertFalse(info["ffmpeg"]["available"])
+        self.assertEqual(info["ready_modes"], ["video", "audio", "hybrid"])
+        self.assertIn("yt-dlp", looked_up)
+        self.assertFalse(set(looked_up) & {"ffmpeg", "ffprobe", "ffmpeg.exe", "ffprobe.exe"})
+        self.assertNotIn("ffmpeg", info)
+        self.assertEqual(info["media_engine"]["container"], "BUILTIN_PURE_PYTHON")
+        self.assertIn(info["media_engine"]["frames"]["backend"], ("gstreamer", "windows-media-foundation"))
 
     def test_doctor_both_tools_support_all_modes(self):
         with patch.object(h.shutil, "which", side_effect=lambda name: "/test/" + name), \

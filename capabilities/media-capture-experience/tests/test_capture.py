@@ -121,10 +121,10 @@ class CaptureExperienceTests(unittest.TestCase):
              patch.object(m.subprocess, "run", side_effect=version):
             report = m.doctor()
         self.assertTrue(report["yt_dlp"])
-        self.assertTrue(report["ffmpeg"])
         self.assertTrue(report["media_ready"])
         self.assertEqual(report["yt_dlp_version"], "test-version 2026")
-        self.assertEqual(report["ffmpeg_version"], "test-version 2026")
+        self.assertEqual(report["media_engine"], "BUILTIN_PURE_PYTHON_CONTAINER")
+        self.assertFalse(any("ffmpeg" in key for key in report))
         self.assertEqual(report["proof_ceiling"],
                          "LOCAL_BINARY_PREFLIGHT_NOT_MEDIA_OR_HOST_UI_CERTIFICATION")
 
@@ -135,8 +135,7 @@ class CaptureExperienceTests(unittest.TestCase):
             report = m.doctor()
         self.assertFalse(report["media_ready"])
         self.assertFalse(report["yt_dlp"])
-        self.assertFalse(report["ffmpeg"])
-        self.assertIsNone(report["ffmpeg_version"])
+        self.assertIsNone(report["yt_dlp_version"])
 
     def test_batch_rejects_oversized_and_empty_lists(self):
         source = Path(self.tmp.name) / "urls.txt"

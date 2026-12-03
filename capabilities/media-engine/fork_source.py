@@ -42,7 +42,8 @@ def import_source(*, apply: bool) -> dict:
         if ('Redistribution and use in source and binary forms' not in license_text
             or package.get('license') != LICENSE or package.get('name') != 'mp4box'):
             raise ValueError('UPSTREAM_LICENSE_OR_IDENTITY_MISMATCH')
-        if any('ffmpeg' in name.lower() for group in ('dependencies', 'optionalDependencies', 'peerDependencies')
+        if any('ffmpeg' in name.lower()  # media-exit-guard: rejects upstream dependency
+               for group in ('dependencies', 'optionalDependencies', 'peerDependencies')
                for name in package.get(group, {})):
             raise ValueError('FORBIDDEN_UPSTREAM_DEPENDENCY')
         source_files = [p for p in checkout.rglob('*') if p.is_file() and '.git' not in p.relative_to(checkout).parts]

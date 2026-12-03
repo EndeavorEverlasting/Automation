@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 import tempfile
 
-from adapters.ffmpeg_files import extract_frame, probe_video
+from adapters.media_files import VideoToolError, extract_frame, probe_video
 from social_insights import sha256_file
 
 
@@ -28,13 +28,11 @@ def inspect(source: Path, output: Path, timestamps: list[float]) -> None:
 
     original = source.stat()
     digest = sha256_file(source)
-    probe = json.loads(probe_video(source))
     try:
-        duration = float(probe["format"]["duration"])
-        video = probe["streams"][0]
-        width, height = video["width"], video["height"]
-    except (KeyError, IndexError, TypeError, ValueError) as error:
-        raise ValueError("No finite-duration video stream was found.") from error
+        probe = probe_video(source)
+    except VideoToolError as error:
+        raise ValueError(f"No finite-duration video stream was found ({error.status}).") from None
+    duration, width, height = probe["duration_seconds"], probe["width"], probe["height"]
     if not math.isfinite(duration) or duration <= 0:
         raise ValueError("No finite-duration video stream was found.")
     if any(ts >= duration for ts in timestamps):
@@ -47,7 +45,10 @@ def inspect(source: Path, output: Path, timestamps: list[float]) -> None:
         frames = []
         for index, seconds in enumerate(sorted(set(timestamps)), 1):
             frame = stage / f"frame-{index:02}.png"
-            extract_frame(source, frame, seconds)
+            try:
+                extract_frame(source, frame, seconds)
+            except VideoToolError as error:
+                raise ValueError(f"No frame was decoded near {seconds:g} seconds ({error.status}).") from None
             if not frame.is_file() or not frame.stat().st_size:
                 raise ValueError(f"No frame was decoded near {seconds:g} seconds.")
             frames.append({"requested_seconds": seconds, "file": frame.name, "sha256": sha256_file(frame)})
@@ -58,7 +59,7 @@ def inspect(source: Path, output: Path, timestamps: list[float]) -> None:
             "schema": "automation.local-video-review/v1",
             "processing": "FILES_ONLY",
             "source": {"bytes": original.st_size, "sha256": digest, "duration_seconds": duration,
-                       "width": width, "height": height},
+                       "width": width, "height": height, "codec": probe["codec"]},
             "frames": frames,
             "proof": "MEDIA_FINGERPRINT_AND_REQUESTED_FRAMES_ONLY",
         }

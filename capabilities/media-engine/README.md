@@ -1,49 +1,57 @@
 # Automation Media Engine — complete FFmpeg supply-chain exit
 
-**Canonical owner:** Automation's reusable media-processing capability. **Decision:** FFmpeg, FFprobe and libav* cannot remain production dependencies for the successor engine. The earlier optional-FFmpeg route is not parent acceptance.
+**Canonical owner:** Automation's reusable media-processing capability. **Decision:** FFmpeg, FFprobe and libav* are not production dependencies. No consumer in this repository invokes, links or imports them.
 
 Machine-readable contract: `harness/contracts/media-ffmpeg-exit.v1.json`.
 
-## Adopted upstream source / downstream fork
+## What replaced FFmpeg
 
-Selected source: [GPAC MP4Box.js](https://github.com/gpac/mp4box.js), BSD-3-Clause, Git commit `ba75abc9138d2dcb1e7759aeff1a55bc060ad54e`, upstream package `2.6.0`. Its MP4 parser, track/sample extraction and segmentation provide the container-processing foundation. It does not supply every audio/video codec, encoding or image frame decoder.
+| Former FFmpeg/FFprobe use | Replacement | Decodes media? |
+|---|---|---|
+| `ffprobe` duration/size metadata | `media_isobmff.probe` (pure Python) | No |
+| yt-dlp `bv*+ba` merge | `media_isobmff.mux`: progressive or fragmented (DASH) MP4 → progressive MP4 | No, samples copied byte-for-byte |
+| `-x --audio-format mp3`, hybrid MP3 extraction | `media_isobmff.extract_audio`: AAC track → progressive M4A | No, samples copied byte-for-byte |
+| Frame at timestamp, preview sampling | `media_frames.extract_frames`: Windows Media Foundation, or GStreamer with explicit non-libav decoders | Yes, by the OS decoder only |
+| yt-dlp fixups / implicit tool discovery | `--fixup never`, native downloader, empty tool directory on every call | — |
+| Offline ASR (decoded through a bundled libav binding) | **Retired** with typed status `ASR_ADAPTER_RETIRED_LIBAV_DEPENDENCY` | — |
 
-Build and own an in-repository source fork under `capabilities/media-engine/vendor/mp4boxjs`. Keep the upstream source and BSD license intact and attributed; write Automation adapters alongside it. Do not fetch an unpinned CDN module during normal operation.
+### Container engine (`media_isobmff.py`)
 
-Local agent, in an isolated worktree with reviewed upstream access:
+A bounded ISO-BMFF reader/writer: box count, depth, table size, sample count and track limits; every sample range is checked against the file length; encrypted and multi-description tracks are refused with typed statuses; outputs are written to a temporary name and promoted only when complete, never over an existing file. It parses `stbl` sample tables (stsz/stz2, stco/co64, stsc, stts, ctts v0/v1, stss) and fragments (`trex`, `tfhd` with moof-relative or explicit bases, `trun` with all optional fields). The writer emits moov-first progressive MP4 with interleaved chunks and preserves edit lists (rescaled to the new movie timescale).
 
 ```console
-python capabilities/media-engine/fork_source.py
-python capabilities/media-engine/fork_source.py --apply
+python capabilities/media-engine/media_isobmff.py probe --input clip.mp4
+python capabilities/media-engine/media_isobmff.py mux --video video-only.mp4 --audio audio.m4a --output out.mp4
+python capabilities/media-engine/media_isobmff.py extract-audio --input clip.mp4 --output audio.m4a
 ```
 
-The first command is read-only. The second imports exactly the pinned source without running npm scripts or installing anything. It does not create a separate GitHub fork repository; an **in-repository vendored source fork** is the intended ownership model. Imported != built, tested, deployed or host-certified. Run dependency/license audit, isolated reproducible install with scripts disabled, build and source tests before integration.
+### Frame backend (`media_frames.py`, `frames_mf.ps1`)
 
-## Implemented first slice
+Backend is chosen deterministically (`windows-media-foundation` on Windows, `gstreamer` elsewhere, or `AUTOMATION_FRAME_BACKEND`) and recorded in every result; there is no fallback between backends. The container is validated first. For GStreamer, the engine writes only the one group of pictures containing the target time, decodes it with a named decoder (`openh264dec`, `libde265dec`, `vp9dec`, `dav1ddec`/`av1dec`), and selects the frame by presentation order; the run fails (`FRAME_SELECTION_AMBIGUOUS`) rather than guess. Every element's owning plugin is checked and the GStreamer `libav` plugin is refused. Media Foundation codec coverage is what the host provides (H.264 in-box; HEVC/VP9/AV1 need Microsoft extensions).
+
+### Why not a vendored MP4Box.js fork
+
+The earlier plan selected GPAC MP4Box.js (BSD-3-Clause) as a source fork. Every consumer here is Python, so a JavaScript fork would add a Node runtime and its package tree to the media supply chain without a caller. The container work these consumers need (parse, mux, defragment, extract, GOP cut) is implemented directly in ~700 auditable lines with no third-party dependency. `fork_source.py` remains as a pinned, opt-in importer if a JavaScript consumer appears; MP4Box.js is a reference implementation for differential testing, not a runtime dependency.
+
+## Host remediation (`host_remediation.py`)
+
+```console
+python capabilities/media-engine/host_remediation.py inventory [--deep "C:\Program Files"]
+python capabilities/media-engine/host_remediation.py retire --owner winget --package-id Gyan.FFmpeg.Essentials
+python capabilities/media-engine/host_remediation.py retire --owner winget --package-id Gyan.FFmpeg.Essentials --apply
+```
+
+`inventory` is read-only and never executes a found binary: WinGet packages and links, Chocolatey, Scoop, the Uninstall registry, PATH, and optional bounded scans for copies bundled inside other applications. `retire` uninstalls only an exact package that inventory just attributed to a package manager, through that package manager, refuses while a legacy process is running, and re-inventories to verify. Bundled copies are reported, never deleted. Receipts contain private paths: keep them out of Git.
+
+## Verification
 
 ```console
 python capabilities/media-engine/security.py audit --repo-root .
-python capabilities/media-engine/security.py inventory
-python capabilities/media-engine/security.py inspect --input /private/clip.mp4
-python -m unittest discover -s tests -p test_media_engine_security.py -v
+python -m unittest discover -s tests -p "test_media_engine_*.py" -v
 ```
 
-`audit` inspects tracked executable-source references, returns nonzero while FFmpeg references remain, and emits typed metadata. It is not a proven SBOM or runtime trace. `inventory` locates and hashes PATH-resolved FFmpeg/FFprobe executables without changing the host; it does not find every bundled copy. The bounded ISO-BMFF inspector parses only top-level container headers without invoking a media executable or decoding codecs. It is not a media safety certification and it does not replace MP4Box.js.
-
-## Canonical migration order
-
-1. **Security incident:** operator screenshot identifies NordVPN vulnerability detection of FFmpeg 9.0.2, critical label. CVE, exact install path and owning package are UNKNOWN. Do not run vulnerable codec processes on untrusted media. Do not dismiss scanner findings.
-2. **Fork:** import, audit, build and test pinned MP4Box.js source within Automation. Preserve license, full provenance and upstream monitoring. Reject symlinks, unreviewed install scripts and unexpected transitive FFmpeg requirements.
-3. **Container backend:** implement MP4 mux/remux, demux/sample extraction, metadata and fragmentation on the fork; test malformed sizes, decompression bombs, streams, and content-hash receipts. No silent fallback.
-4. **Codec backend:** evaluate non-FFmpeg codecs and platform-native APIs for MP3 conversion, audio extraction, video frame decoding, thumbnails and caption workflows. Windows Media Foundation is a candidate, not proof of Linux parity. Do not substitute PyAV or GStreamer-libav as hidden FFmpeg.
-5. **Consumer adoption:** migrate `media-transcript-acquisition/adapters/ffmpeg_files.py`, `inspect_local_video.py`, `social_insights.py`, `deliver_artifact.py`, `host_app.py`, `media-capture-experience/capture.py`, installer/setup logic and tests. Coordinate with open PRs #50 and #52; do not overwrite their writers. PR #64 owns the current dependency-reduction layer.
-6. **Uninstall only by verified ownership:** local agent inventories the exact 9.0.2 executable path, package ID, installer manifest, executable hash and dependent applications. After parity and rollback are established, stop dependent processes, uninstall by the owning package manager where applicable, locate bundled copies, and verify process tree and file integrity. Do not delete arbitrary executables, disable malware defenses or alter unrelated applications.
-7. **Certification:** require exact-head tests and review, dependency/SBOM audit, zero ffmpeg/ffprobe invocation or linked libav libraries, Windows + Linux Mint live capability parity and private evidence, merged mainline readback, deployed host state and a fresh NordVPN scan showing finding resolved. Host certification issue #48 remains authoritative for live machine acceptance.
+`audit` fails on any tracked source reference to FFmpeg/FFprobe/libav and on any dependency manifest naming a package that ships or loads libav. A line may name them only to disable or reject them, and must carry a `media-exit-guard:` marker; such lines are listed under `guarded_references`, never silently dropped. Live decode tests run against `tests/fixtures/media-engine/testsrc-h264-aac.mp4`, a 3-second synthetic test pattern.
 
 ## Proof ceilings
 
-Repo source and unit-test proof are not fork-import proof. A clean source audit is not a complete transitive dependency audit. A missing PATH executable is not removal of a bundled installation. Passing GitHub Actions does not certify Windows. A vulnerable application warning is not proof of infection. All outstanding dimensions remain NOT_PROVED until separately observed.
-
-## Host runtime boundary
-
-Actual host removal and user desktop tests require local runtime access. Agent should perform all discoverable work autonomously under the user's instruction, preserving workstation usability and existing applications, and return a redacted, checkable receipt. Never publish full Windows paths, private media URLs, user data or raw scan results.
+Unit and Linux GStreamer tests prove container correctness and libav-free decoding on Linux. They do not prove Windows Media Foundation behaviour on a given host, provider reachability, or that a host has no remaining bundled copy. The remaining live dimensions are tracked in the contract and in host certification issue #48: Windows MF live frame test, host process-tree trace showing no legacy process, retirement receipt, and a fresh NordVPN scan with the finding cleared.

@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
 from acquire import AcquisitionError, from_file
-from adapters.ffmpeg_files import VideoToolError, VideoToolUnavailable, sample_preview_frames
+from adapters.media_files import VideoToolError, VideoToolUnavailable, sample_preview_frames
 from adapters.yt_dlp_social import download_media
 from adapters.ollama_local import infer_insights
 
@@ -72,22 +72,13 @@ def sha256_file(path: Path) -> str:
 
 
 def asr_media(path: Path, model_name: str) -> list[dict]:
-    """Explicit opt-in, local faster-whisper only; model install/download is operator-owned."""
-    try:
-        from faster_whisper import WhisperModel
-    except ImportError:
-        raise AcquisitionError("ASR_ADAPTER_UNAVAILABLE") from None
-    try:
-        model = WhisperModel(model_name, device="cpu", compute_type="int8", local_files_only=True)
-        segments, _ = model.transcribe(str(path), beam_size=5, vad_filter=True)
-        cues = [{"start_ms": round(seg.start * 1000), "end_ms": round(seg.end * 1000),
-                 "text": " ".join(seg.text.split())}
-                for seg in segments if seg.end > seg.start and seg.text.strip()]
-    except Exception:
-        raise AcquisitionError("ASR_FAILED") from None
-    if not cues:
-        raise AcquisitionError("NO_SPEECH_DETECTED")
-    return cues
+    """Offline ASR is retired until a libav-free decoder path is certified.
+
+    The former adapter's package hard-depends on a Python binding that bundles
+    the libav codec libraries this repository no longer ships or loads.
+    Requests fail closed with a typed status; nothing is imported or decoded.
+    """
+    raise AcquisitionError("ASR_ADAPTER_RETIRED_LIBAV_DEPENDENCY")
 
 
 def sample_frames(media: Path, directory: Path, limit: int = 12) -> list[dict]:
@@ -139,15 +130,15 @@ def source_evidence(url: str, captions: Path | None, media: Path | None,
             raise AcquisitionError("INVALID_MEDIA")
         try:
             frames = sample_frames(media, assets)
-            attempts.append({"adapter": "ffmpeg_frames", "status": "SUCCESS" if frames else "NO_FRAMES"})
+            attempts.append({"adapter": "media_engine_frames", "status": "SUCCESS" if frames else "NO_FRAMES"})
         except AcquisitionError as exc:
-            attempts.append({"adapter": "ffmpeg_frames", "status": exc.status})
+            attempts.append({"adapter": "media_engine_frames", "status": exc.status})
         if not cues and asr_model:
             try:
                 cues = asr_media(media, asr_model)
-                attempts.append({"adapter": "faster_whisper_local", "status": "SUCCESS"})
+                attempts.append({"adapter": "local_asr", "status": "SUCCESS"})
             except AcquisitionError as exc:
-                attempts.append({"adapter": "faster_whisper_local", "status": exc.status})
+                attempts.append({"adapter": "local_asr", "status": exc.status})
     if not cues and not frames:
         return [], [], attempts, "UNRESOLVED_SOURCE_ACCESS"
     return cues, frames, attempts, None
@@ -182,7 +173,7 @@ def main(argv=None) -> int:
     parser.add_argument("--captions-file", type=Path)
     parser.add_argument("--media-file", type=Path)
     parser.add_argument("--strategy", choices=("offline", "auto"), default="auto")
-    parser.add_argument("--asr-model", help="Name of already-downloaded local faster-whisper model")
+    parser.add_argument("--asr-model", help="Retired: offline ASR is unavailable until a libav-free decoder path is certified")
     parser.add_argument("--ollama-model", help="Opt in to localhost Ollama multimodal analysis")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)
