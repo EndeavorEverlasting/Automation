@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import hmac
+import importlib.util
 import json
 import os
 import re
@@ -418,7 +419,7 @@ def doctor() -> dict:
         "python_supported": sys.version_info >= (3, 11),
         "yt_dlp": bool(shutil.which("yt-dlp")),
         "ffmpeg": bool(shutil.which("ffmpeg")),
-        "tkinter": __import__("importlib").util.find_spec("tkinter") is not None,
+        "tkinter": importlib.util.find_spec("tkinter") is not None,
         "access": "USER_LAUNCHED_ONLY",
         "network_default": "LOOPBACK_ONLY",
     }
