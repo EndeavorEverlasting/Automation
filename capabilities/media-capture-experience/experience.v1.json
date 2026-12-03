@@ -1,0 +1,56 @@
+{
+  "schema_version": "automation.media-capture-experience/v1",
+  "owner": "Automation",
+  "capability": "media-capture-experience",
+  "inputs": {
+    "url": "allowlisted HTTPS social source",
+    "mode": [
+      "video",
+      "audio",
+      "hybrid",
+      "photos"
+    ]
+  },
+  "states": [
+    "queued",
+    "running",
+    "complete",
+    "blocked"
+  ],
+  "consumers": [
+    "desktop-gui",
+    "cli",
+    "browser-extension",
+    "android-share"
+  ],
+  "downstream_engines": [
+    "automation.link-media-extraction/v1",
+    "automation.media-artifact-delivery/v1"
+  ],
+  "receipt_requirements": [
+    "verified artifact SHA-256",
+    "private host output",
+    "typed failure",
+    "no provider secrets"
+  ],
+  "security": {
+    "default_bind": "127.0.0.1",
+    "remote_requires": "operator-provided trusted HTTPS",
+    "authentication": "pair-token",
+    "public_upload": false
+  },
+  "proof": {
+    "offline_tests": "required",
+    "real_provider": "separately certified",
+    "android_build": "separately certified"
+  },
+  "open_acceptance": [
+    "full_carousel",
+    "smaller_file_quality",
+    "installer",
+    "tray",
+    "batch",
+    "metadata_search",
+    "voice"
+  ]
+}

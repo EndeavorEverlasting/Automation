@@ -151,3 +151,7 @@ Use `capabilities/media-transcript-acquisition/HOST_SETUP.md` and `host_app.py`;
 ## Silent video processing
 
 For video analysis, frame extraction, transcription, or a report of sound from a hidden media process, use the [file-only video processing contract](capabilities/media-transcript-acquisition/VIDEO_PROCESSING.md). Agents must never open a media player or send audio to an output device during processing. Use the source audio as data for transcription or explicit file export and leave Windows volume and mixer settings alone.
+
+## Human media capture experience — cross-platform user interface
+
+For one-click Instagram/social media capture, queue dedup, desktop/clipboard, browser extension and Android share-target integration, use `capabilities/media-capture-experience/CAPABILITY.md`, contract `automation.media-capture-experience/v1`. It reuses the existing `link-media-extraction` and `media-transcript-acquisition` engines. The local bridge is token-paired and loopback-only by default. Never infer installed Android/desktop app, real provider extraction or host certification from source tests or merges.

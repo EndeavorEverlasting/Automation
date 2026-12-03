@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Automation Media Capture",
+  "version": "0.1.0",
+  "description": "Save authorized social links through a locally paired Automation capture queue.",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "storage",
+    "notifications"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "options_page": "options.html"
+}
