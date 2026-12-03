@@ -133,9 +133,84 @@ class CaptureExperienceTests(unittest.TestCase):
         output = self.root / "proof.json"
         output.write_text("{}")
         m.finish(self.root, claimed["id"], "complete", str(output), None)
-        self.assertTrue(m.enqueue(self.root, self.url)["deduplicated"])
+        with patch.object(m, "verified_previous_capture", return_value=True):
+            self.assertTrue(m.enqueue(self.root, self.url)["deduplicated"])
         again = m.enqueue(self.root, self.url, force=True)
         self.assertNotEqual(again["job_id"], item["job_id"])
+
+    def test_completed_job_with_missing_or_tampered_receipt_is_requeued(self):
+        initial = m.enqueue(self.root, self.url, "video")
+        claimed = m.claim(self.root)
+        self.assertEqual(claimed["id"], initial["job_id"])
+        directory = self.root / "fake-delivery"
+        directory.mkdir(parents=True)
+        receipt = directory / "receipt.json"
+        receipt.write_text('{"status":"DELIVERED"}', encoding="utf-8")
+        m.finish(self.root, claimed["id"], "complete", str(receipt), None)
+        replacement = m.enqueue(self.root, self.url, "video")
+        self.assertFalse(replacement["deduplicated"])
+        self.assertNotEqual(replacement["job_id"], initial["job_id"])
+        history = {job["id"]: job for job in m.jobs(self.root)}
+        self.assertEqual(history[initial["job_id"]]["state"], "blocked")
+        self.assertEqual(history[initial["job_id"]]["failure"], "RECEIPT_INTEGRITY_CHANGED")
+
+    def test_valid_photo_receipt_dedups_but_media_mutation_invalidates(self):
+        original = m.enqueue(self.root, self.url, "photos")
+        claimed = m.claim(self.root)
+        self.assertEqual(claimed["id"], original["job_id"])
+        directory = self.root / "photo-output"
+        directory.mkdir(parents=True)
+        artifact = directory / "image-01.jpg"
+        artifact.write_bytes(b"untampered synthetic media")
+        packet = {"status": "MEDIA_EXTRACTED", "output_dir": str(directory),
+                  "artifacts": [{"file": artifact.name, "bytes": artifact.stat().st_size,
+                                 "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest()}]}
+        receipt = directory / "receipt.json"
+        receipt.write_text(json.dumps(packet), encoding="utf-8")
+        m.finish(self.root, original["job_id"], "complete", str(receipt), None)
+        self.assertEqual(m.enqueue(self.root, self.url, "photos")["job_id"], original["job_id"])
+        artifact.write_bytes(b"changed bytes")
+        successor = m.enqueue(self.root, self.url, "photos")
+        self.assertNotEqual(successor["job_id"], original["job_id"])
+        self.assertEqual({j["id"]: j for j in m.jobs(self.root)}[original["job_id"]]["state"], "blocked")
+
+    def test_verification_timeout_becomes_typed_capture_error(self):
+        import subprocess
+        directory = self.root / "media-done"
+        directory.mkdir(parents=True)
+        receipt = directory / "receipt.json"
+        receipt.write_text("{}")
+        engine = subprocess.CompletedProcess([], 0, stdout=json.dumps({
+            "status": "DELIVERED", "receipt": str(receipt)
+        }), stderr="")
+        with patch.object(m.subprocess, "run", side_effect=[
+            engine, subprocess.TimeoutExpired("verify", 30)
+        ]):
+            with self.assertRaises(m.CaptureError) as error:
+                m.execute({"url": self.url, "mode": "video", "quality": "best"}, self.root)
+        self.assertEqual(error.exception.status, "RECEIPT_VERIFICATION_TIMEOUT")
+
+    def test_nonobject_engine_response_never_strands_worker(self):
+        import subprocess
+        entry = m.enqueue(self.root, self.url)
+        with patch.object(m.subprocess, "run", return_value=subprocess.CompletedProcess(
+            [], 0, stdout="[]", stderr=""
+        )):
+            result = m.work_once(self.root)
+        self.assertEqual(result["job_id"], entry["job_id"])
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(result["failure"], "INVALID_ENGINE_RESPONSE")
+
+    def test_cli_run_returns_nonzero_when_capture_blocked(self):
+        import contextlib
+        import io
+        output = io.StringIO()
+        with patch.object(m, "work_all", return_value=[
+            {"job_id": "a" * 32, "state": "blocked", "failure": "SOURCE_UNAVAILABLE"}
+        ]), contextlib.redirect_stdout(output):
+            exit_code = m.main(["--output-dir", str(self.root), "run"])
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(json.loads(output.getvalue())["status"], "BLOCKED")
 
     def test_worker_does_not_claim_success_without_receipt(self):
         item = m.enqueue(self.root, self.url)
