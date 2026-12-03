@@ -220,6 +220,25 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "mode": {
+            "const": "audio"
+          }
+        },
+        "required": [
+          "mode"
+        ]
+      },
+      "then": {
+        "properties": {
+          "quality": {
+            "const": "best"
+          }
+        }
+      }
     }
   ]
 }
