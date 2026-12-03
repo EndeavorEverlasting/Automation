@@ -14,6 +14,11 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import deliver_artifact as d
+sys.path.insert(0, str(ROOT.parent / "media-engine"))
+import media_isobmff  # noqa: E402
+from testing_fixtures import write_synthetic  # noqa: E402
+
+LEGACY_TOOLS = {"ffmpeg", "ffprobe"}
 
 
 class ArtifactDeliveryTests(unittest.TestCase):
@@ -22,6 +27,7 @@ class ArtifactDeliveryTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.out = Path(self.temp.name) / "private-output"
         self.url = "https://www.instagram.com/reel/DfOrNZxJkHI/?utm_source=tracker"
+        self.selectors = []
 
     def runner(self, argv, **kwargs):
         self.assertFalse(kwargs["shell"])
@@ -29,20 +35,33 @@ class ArtifactDeliveryTests(unittest.TestCase):
         self.assertIs(kwargs["stdout"], subprocess.DEVNULL)
         self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
         self.assertNotIn("utm_source", " ".join(argv))
-        if argv[0] == "/test/ffmpeg":
-            self.assertIn("-nostdin", argv)
-            self.assertIn("-vn", argv)
-            Path(argv[-1]).write_bytes(b"synthetic audio")
+        self.assertNotIn(Path(argv[0]).name, LEGACY_TOOLS)
+        self.assertIn("--ignore-config", argv)
+        self.assertIn("--no-playlist", argv)
+        self.assertIn("--no-remote-components", argv)
+        self.assertEqual(argv[argv.index("--fixup") + 1], "never")
+        self.assertNotIn("-x", argv)
+        self.assertNotIn("--merge-output-format", argv)
+        tools = Path(argv[argv.index("--ffmpeg-location") + 1])
+        self.assertTrue(tools.is_dir())
+        self.assertEqual(list(tools.iterdir()), [])
+        template = argv[argv.index("-o") + 1]
+        selector = argv[argv.index("-f") + 1]
+        self.selectors.append(selector)
+        if selector.startswith("ba"):
+            write_synthetic(Path(template.replace("%(ext)s", "m4a")), video=False)
+        elif selector.startswith("bv"):
+            # DASH-style video-only stream: forces the built-in mux path.
+            write_synthetic(Path(template.replace("%(ext)s", "mp4")), audio=self.premuxed)
         else:
-            self.assertIn("--ignore-config", argv)
-            self.assertIn("--no-playlist", argv)
-            self.assertIn("--no-remote-components", argv)
-            path = Path(argv[argv.index("-o") + 1])
-            suffix = "mp3" if "-x" in argv else "mp4"
-            Path(str(path).replace("%(ext)s", suffix)).write_bytes(b"synthetic video-or-audio")
+            Path(template.replace("%(ext)s", "mp4")).write_bytes(b"synthetic direct mp4")
         return subprocess.CompletedProcess(argv, 0)
 
+    selectors: list
+    premuxed = False
+
     def which(self, name):
+        self.assertNotIn(name, LEGACY_TOOLS)
         return "/test/" + name
 
     def test_video_written_and_hash_verified(self):
@@ -59,6 +78,39 @@ class ArtifactDeliveryTests(unittest.TestCase):
         self.assertEqual(packet, json.loads(receipt.read_text()))
         self.assertEqual(sorted(p.name for p in receipt.parent.iterdir()), ["receipt.json", "video.mp4"])
         self.assertNotIn("utm_source", receipt.read_text())
+        self.assertEqual(self.selectors, [d.BEST_SELECTOR, d.AUDIO_SELECTOR])
+        tracks = media_isobmff.probe(video)["tracks"]
+        self.assertEqual([t["kind"] for t in tracks], ["video", "audio"])
+
+    def test_premuxed_stream_skips_second_download(self):
+        self.premuxed = True
+        with patch.object(d.shutil, "which", side_effect=self.which), \
+             patch.object(d.subprocess, "run", side_effect=self.runner):
+            packet, receipt = d.capture(self.url, "video", self.out)
+        self.assertEqual(packet["status"], "DELIVERED")
+        self.assertEqual(self.selectors, [d.BEST_SELECTOR])
+
+    def test_missing_audio_stream_blocks_instead_of_silent_video(self):
+        def runner(argv, **kwargs):
+            if argv[argv.index("-f") + 1].startswith("ba"):
+                return subprocess.CompletedProcess(argv, 1)
+            return self.runner(argv, **kwargs)
+        with patch.object(d.shutil, "which", side_effect=self.which), \
+             patch.object(d.subprocess, "run", side_effect=runner):
+            packet, receipt = d.capture(self.url, "video", self.out)
+        self.assertEqual(packet["failure"], "AUDIO_STREAM_UNAVAILABLE")
+        self.assertFalse(list(self.out.glob("media-*")))
+        self.assertFalse(list(self.out.glob(".media-acquire-*")))
+
+    def test_non_container_download_is_rejected_not_promoted(self):
+        def runner(argv, **kwargs):
+            Path(argv[argv.index("-o") + 1].replace("%(ext)s", "mp4")).write_bytes(b"<html>not media</html>")
+            return subprocess.CompletedProcess(argv, 0)
+        with patch.object(d.shutil, "which", side_effect=self.which), \
+             patch.object(d.subprocess, "run", side_effect=runner):
+            packet, _ = d.capture(self.url, "video", self.out)
+        self.assertEqual(packet["failure"], "CONTAINER_REJECTED")
+        self.assertFalse(list(self.out.glob("media-*")))
 
     def test_small_video_prefers_480p_and_proves_selection(self):
         selected = []
@@ -70,7 +122,8 @@ class ArtifactDeliveryTests(unittest.TestCase):
             packet, receipt = d.capture(self.url, "video", self.out, quality="small")
         self.assertEqual(packet["status"], "DELIVERED")
         self.assertEqual(packet["quality"], "small")
-        self.assertIn("bv*[height<=480]+ba/b[height<=480]/b", selected)
+        self.assertEqual(selected[selected.index("-f") + 1], d.SMALL_SELECTOR)
+        self.assertTrue(d.SMALL_SELECTOR.startswith("bv[ext=mp4][height<=480]"))
         self.assertEqual(json.loads(receipt.read_text())["quality"], "small")
 
     def test_direct_video_avoids_media_tool_lookup_and_postprocessing(self):
@@ -141,7 +194,11 @@ class ArtifactDeliveryTests(unittest.TestCase):
             self.assertEqual(packet["status"], "DELIVERED")
             self.assertEqual([item["role"] for item in packet["artifacts"]],
                              ["audio"] if mode == "audio" else ["video", "audio"])
-            self.assertTrue((receipt.parent / "audio.mp3").is_file())
+            audio = receipt.parent / "audio.m4a"
+            self.assertEqual([t["kind"] for t in media_isobmff.probe(audio)["tracks"]], ["audio"])
+            self.assertEqual(sorted(p.name for p in receipt.parent.iterdir()),
+                             ["audio.m4a", "receipt.json"] if mode == "audio"
+                             else ["audio.m4a", "receipt.json", "video.mp4"])
 
     def test_unavailable_adapter_produces_blocked_receipt(self):
         with patch.object(d.shutil, "which", return_value=None):
@@ -151,12 +208,17 @@ class ArtifactDeliveryTests(unittest.TestCase):
         self.assertEqual(json.loads(receipt.read_text()), packet)
         self.assertEqual(len(list(self.out.glob(".media-acquire-*"))), 0)
 
-    def test_ffmpeg_required_for_audio_or_hybrid(self):
-        with patch.object(d.shutil, "which", side_effect=lambda name:
-                          "/test/yt-dlp" if name == "yt-dlp" else None):
-            packet, receipt = d.capture(self.url, "hybrid", self.out)
-        self.assertEqual(packet["failure"], "FFMPEG_UNAVAILABLE")
-        self.assertTrue(receipt.exists())
+    def test_every_mode_needs_only_ytdlp(self):
+        looked_up = []
+        def which(name):
+            looked_up.append(name)
+            return "/test/yt-dlp" if name == "yt-dlp" else None
+        for mode in ("video", "audio", "hybrid"):
+            with self.subTest(mode=mode), patch.object(d.shutil, "which", side_effect=which), \
+                 patch.object(d.subprocess, "run", side_effect=self.runner):
+                packet, _ = d.capture(self.url, mode, self.out)
+            self.assertEqual(packet["status"], "DELIVERED")
+        self.assertEqual(set(looked_up), {"yt-dlp"})
 
     def test_provider_failure_cleans_staging_and_redacts_tool_output(self):
         def deny(argv, **kwargs):
@@ -191,7 +253,7 @@ class ArtifactDeliveryTests(unittest.TestCase):
             with self.subTest(status=expected), \
                  patch.object(d.shutil, "which", side_effect=self.which), \
                  patch.object(d.subprocess, "run", side_effect=runner):
-                packet, receipt = d.capture(self.url, "video", self.out, max_mb=1)
+                packet, receipt = d.capture(self.url, "video", self.out, max_mb=1, quality="direct")
             self.assertEqual(packet["failure"], expected)
             self.assertTrue(receipt.is_file())
             self.assertEqual(list(self.out.glob("media-*")), [])
@@ -213,17 +275,14 @@ class ArtifactDeliveryTests(unittest.TestCase):
         fakebin = Path(self.temp.name) / "bin"
         fakebin.mkdir()
         binary = fakebin / "yt-dlp"
+        fixture = write_synthetic(Path(self.temp.name) / "fixture.mp4")
         binary.write_text(
             "#!/usr/bin/env python3\n"
-            "import sys,pathlib\n"
+            "import sys,pathlib,shutil\n"
             "a=sys.argv; p=a[a.index('-o')+1].replace('%(ext)s','mp4')\n"
-            "pathlib.Path(p).write_bytes(b'fixture-media')\n", encoding="utf-8")
+            f"shutil.copyfile({str(fixture)!r}, p)\n", encoding="utf-8")
         binary.chmod(0o700)
-        # FFmpeg is required even in video mode for possible stream merging.
-        # This isolated consumer uses a fake executable and performs no codec work.
-        ffmpeg = fakebin / "ffmpeg"
-        ffmpeg.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
-        ffmpeg.chmod(0o700)
+        # No media tool on PATH at all: delivery muxes with the built-in engine.
         env = dict(os.environ, PATH=str(fakebin) + os.pathsep + os.environ.get("PATH", ""))
         command = [sys.executable, str(ROOT / "deliver_artifact.py"),
                    "--url", "https://www.youtube.com/shorts/pl0EltNU5p0",
@@ -233,7 +292,9 @@ class ArtifactDeliveryTests(unittest.TestCase):
         info = json.loads(result.stdout)
         self.assertEqual(info["status"], "DELIVERED")
         receipt = json.loads(Path(info["receipt"]).read_text())
-        self.assertEqual(receipt["artifacts"][0]["bytes"], len(b"fixture-media"))
+        delivered = Path(info["receipt"]).parent / "video.mp4"
+        self.assertEqual(receipt["artifacts"][0]["bytes"], delivered.stat().st_size)
+        self.assertEqual([t["kind"] for t in media_isobmff.probe(delivered)["tracks"]], ["video", "audio"])
 
 
 if __name__ == "__main__":

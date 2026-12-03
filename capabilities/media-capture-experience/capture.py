@@ -372,8 +372,9 @@ def execute(job: dict, root: Path) -> Path:
         # Do not persist arbitrary provider stderr, source URLs or error text.
         failure = packet.get("failure") if isinstance(packet, dict) else None
         raise CaptureError(failure if failure in {
-            "YTDLP_UNAVAILABLE", "FFMPEG_UNAVAILABLE", "PROCESS_TIMEOUT",
+            "YTDLP_UNAVAILABLE", "PROCESS_TIMEOUT", "AUDIO_STREAM_UNAVAILABLE",
             "PROVIDER_OR_PROCESS_ERROR", "SOURCE_UNAVAILABLE", "MEDIA_NOT_PRODUCED",
+            "CONTAINER_REJECTED", "MUX_FAILED", "AUDIO_EXTRACTION_FAILED",
         } else "SOURCE_UNAVAILABLE")
     if job["mode"] == "photos":
         return verify_photos(packet, directory)
@@ -573,7 +574,6 @@ def _version(binary: str | None, flag: str) -> str | None:
 
 def doctor() -> dict:
     yt_version = _version(shutil.which("yt-dlp"), "--version")
-    ff_version = _version(shutil.which("ffmpeg"), "-version")
     supported = sys.version_info >= (3, 11)
     return {
         "contract": CONTRACT,
@@ -581,9 +581,8 @@ def doctor() -> dict:
         "python_version": ".".join(map(str, sys.version_info[:3])),
         "yt_dlp": bool(yt_version),
         "yt_dlp_version": yt_version,
-        "ffmpeg": bool(ff_version),
-        "ffmpeg_version": ff_version,
-        "media_ready": supported and bool(yt_version and ff_version),
+        "media_engine": "BUILTIN_PURE_PYTHON_CONTAINER",
+        "media_ready": supported and bool(yt_version),
         "tkinter": importlib.util.find_spec("tkinter") is not None,
         "access": "USER_LAUNCHED_ONLY",
         "network_default": "LOOPBACK_ONLY",

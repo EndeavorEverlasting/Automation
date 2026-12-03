@@ -13,7 +13,8 @@
       "capabilities/media-engine/fork_source.py",
       "--apply"
     ],
-    "state": "SOURCE_IMPORT_NOT_YET_PROVED"
+    "state": "SUPERSEDED_BY_IN_REPOSITORY_PYTHON_ENGINE",
+    "decision": "All consumers are Python; the container engine is implemented in capabilities/media-engine/media_isobmff.py with no third-party dependency. MP4Box.js stays a pinned reference for differential testing; fork_source.py remains opt-in."
   },
   "goals": {
     "disallowed_runtime_executables": [
@@ -29,9 +30,12 @@
     "product": "video acquisition, mux/remux, metadata, audio extraction/transcoding, frames, subtitles and verifiable receipts"
   },
   "semantic_contracts": [
-    "automation.media-ffmpeg-exit/v1",
+    "automation.media-artifact-delivery/v1",
+    "automation.media-container-engine/v1",
     "automation.media-container-inspection/v1",
-    "automation.media-artifact-delivery/v1"
+    "automation.media-ffmpeg-exit/v1",
+    "automation.media-frame-extraction/v1",
+    "automation.media-host-remediation/v1"
   ],
   "acceptance": [
     "Fork pinned, licensed, source-imported, built and demonstrated FFmpeg-free",
@@ -43,6 +47,41 @@
     "Windows and Linux evidence, privacy-safe receipts",
     "PR exact-head tests, independent review, main integration readback, local host certification"
   ],
-  "state": "IN_PROGRESS_NOT_COMPLETED",
-  "proof_ceiling": "Pinned upstream verified through GitHub; local fork import, replacement parity, host removal and live scanner clear NOT YET OBSERVED"
+  "state": "REPLACEMENT_IMPLEMENTED_WINDOWS_MF_AND_HOST_REMOVAL_OBSERVED_MERGE_PENDING",
+  "proof_ceiling": "Source, unit, Linux GStreamer and Windows Media Foundation live-decode observed; host Gyan.FFmpeg.Essentials removed; NordVPN rescan and main merge still pending",
+  "implementation": {
+    "container_engine": "capabilities/media-engine/media_isobmff.py",
+    "frame_backends": {
+      "windows": "windows-media-foundation (frames_mf.ps1)",
+      "linux": "gstreamer explicit non-libav decoders"
+    },
+    "host_remediation": "capabilities/media-engine/host_remediation.py",
+    "migrated_consumers": [
+      "media-transcript-acquisition/deliver_artifact.py",
+      "media-transcript-acquisition/adapters/media_files.py (replaces ffmpeg_files.py)",
+      "media-transcript-acquisition/inspect_local_video.py",
+      "media-transcript-acquisition/social_insights.py",
+      "media-transcript-acquisition/adapters/yt_dlp_social.py",
+      "media-transcript-acquisition/host_app.py",
+      "media-capture-experience/capture.py"
+    ],
+    "retired_features": [
+      "offline ASR adapter (bundled libav binding) -> ASR_ADAPTER_RETIRED_LIBAV_DEPENDENCY"
+    ],
+    "format_changes": [
+      "audio delivery is M4A (AAC copy) instead of MP3 transcode",
+      "best/small select MP4-family streams only"
+    ]
+  },
+  "proof_dimensions": {
+    "replacement_implemented": "OBSERVED_IN_SOURCE",
+    "tests_executed": "OBSERVED_LINUX_INCLUDING_LIVE_GSTREAMER_H264_DECODE",
+    "static_audit_zero_references": "OBSERVED",
+    "windows_media_foundation_live": "OBSERVED_AUTOMATION_MF_LIVE_TEST_ON_HOST",
+    "main_merged": "NOT_YET_OBSERVED",
+    "host_package_identified": "OBSERVED_WINGET_Gyan.FFmpeg.Essentials_9.0.2",
+    "binary_removed": "OBSERVED_SETTINGS_UNINSTALL_AND_HOST_INVENTORY_EMPTY",
+    "scanner_clear": "NOT_YET_OBSERVED",
+    "runtime_process_trace": "NOT_YET_OBSERVED"
+  }
 }

@@ -57,14 +57,19 @@ def tool_version(command: list[str]) -> str | None:
     return lines[0][:160].strip() if lines else None
 
 
+def media_engine_status() -> dict[str, Any]:
+    """Built-in container engine plus the host frame backend; never a libav probe."""
+    from adapters.media_files import backend_readiness
+    return {"container": "BUILTIN_PURE_PYTHON", "contract": "automation.media-container-engine/v1",
+            "frames": backend_readiness()}
+
+
 def doctor() -> dict[str, Any]:
     yt = shutil.which("yt-dlp")
-    ff = shutil.which("ffmpeg")
     version = tool_version([yt, "--version"]) if yt else None
-    ffversion = tool_version([ff, "-version"]) if ff else None
     supported = sys.version_info >= (3, 11)
-    available = bool(yt and version and supported)
-    all_modes = bool(available and ff and ffversion)
+    # Muxing and audio extraction are built in, so every mode needs only yt-dlp.
+    all_modes = bool(yt and version and supported)
     return {
         "contract": HOST_CONTRACT,
         "platform": "windows" if sys.platform == "win32" else (
@@ -73,7 +78,7 @@ def doctor() -> dict[str, Any]:
         "python": ".".join(map(str, sys.version_info[:3])),
         "python_supported": supported,
         "yt_dlp": {"available": bool(yt and version), "version": version},
-        "ffmpeg": {"available": bool(ff and ffversion), "version": ffversion},
+        "media_engine": media_engine_status(),
         "ready_modes": list(MODES) if all_modes else [],
         "default_output": str(default_output()),
         "action": "READY" if all_modes else "DEPENDENCIES_MISSING",
@@ -159,7 +164,7 @@ def interactive() -> int:
     status = doctor()
     print("Python: " + status["python"])
     print("yt-dlp: " + (status["yt_dlp"]["version"] or "not available"))
-    print("FFmpeg: " + (status["ffmpeg"]["version"] or "not available"))
+    print("Media engine: built-in (frames: " + (status["media_engine"]["frames"]["backend"] or "none") + ")")
     if not status["ready_modes"]:
         print("Missing prerequisites. Read HOST_SETUP.md for installation guidance.")
         return 2
@@ -171,7 +176,7 @@ def interactive() -> int:
             return 0
         mode = input("Mode [video/audio/hybrid] (default video): ").strip().lower() or "video"
         if mode not in status["ready_modes"]:
-            print("Mode unavailable; check the FFmpeg installation and try again.")
+            print("Mode unavailable; run doctor and check the yt-dlp installation.")
             continue
         path = input("Output directory (blank for Downloads/Automation-Media): ").strip()
         destination = Path(path).expanduser() if path else default_output()
@@ -211,7 +216,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print("OS: " + info["platform"] + " | Python " + info["python"])
             print("yt-dlp: " + (info["yt_dlp"]["version"] or "MISSING"))
-            print("FFmpeg: " + (info["ffmpeg"]["version"] or "MISSING"))
+            frames = info["media_engine"]["frames"]
+            print("Media engine: built-in container | frames: " + str(frames["backend"]) + " " + frames["status"])
             print("Ready modes: " + (", ".join(info["ready_modes"]) or "none"))
             print("Output: " + info["default_output"])
             if info["action"] != "READY":

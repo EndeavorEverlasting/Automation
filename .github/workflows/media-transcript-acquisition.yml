@@ -2,10 +2,12 @@ name: Media transcript acquisition
 on:
   pull_request:
     paths:
+      - "capabilities/media-engine/**"
       - "capabilities/media-transcript-acquisition/**"
       - ".github/workflows/media-transcript-acquisition.yml"
   push:
     paths:
+      - "capabilities/media-engine/**"
       - "capabilities/media-transcript-acquisition/**"
       - ".github/workflows/media-transcript-acquisition.yml"
 permissions:

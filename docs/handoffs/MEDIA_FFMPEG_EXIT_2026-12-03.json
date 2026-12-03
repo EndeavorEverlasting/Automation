@@ -9,18 +9,19 @@
     "ffmpeg_version": "9.0.2",
     "severity_label": "critical",
     "finding_cve": "UNKNOWN",
-    "installed_path": "UNKNOWN",
-    "status": "UNRESOLVED"
+    "installed_path": "WINGET_USER_PACKAGES_DIRECTORY (redacted)",
+    "status": "UNRESOLVED",
+    "installed_owner": "winget",
+    "installed_package_id": "Gyan.FFmpeg.Essentials",
+    "installed_build": "9.0.2-essentials_build",
+    "origin": "Installed per the former HOST_SETUP.md winget example"
   },
   "next_actions": [
-    "Fetch main and PRs 50/52/64; respect ownership collisions",
-    "Execute tracked-source audit and private host binary inventory",
-    "Import exact MP4Box.js fork source using fork_source.py --apply, preserve license and provenance",
-    "Integrate MP4 container engine with isolated consumer tests",
-    "Implement independently vetted non-FFmpeg codec/frame backends with parity before retiring old process",
-    "Migrate all existing media adapters, host UI, capture queue, installer and tests",
-    "Identify exact Windows vulnerable package path and ownership, safely uninstall after migration and verify NordVPN clear",
-    "Validate and merge exact-head code to main, certify Windows and Mint independently"
+    "Run python capabilities/media-engine/host_remediation.py inventory on the Windows host (read-only)",
+    "Retire Gyan.FFmpeg.Essentials through winget (host_remediation.py retire --owner winget --package-id Gyan.FFmpeg.Essentials --apply) and keep the private receipt",
+    "Run AUTOMATION_MF_LIVE_TEST=1 python -m unittest discover -s tests -p test_media_engine_container.py on Windows",
+    "Rescan in NordVPN Threat Protection and record that the FFmpeg 9.0.2 finding is cleared",
+    "Record a process-tree trace of one best/hybrid delivery showing no legacy media process; extend issue #48"
   ],
   "forbidden": [
     "no security-scanner exclusion",
@@ -40,5 +41,5 @@
     "runtime_parity"
   ],
   "runtime": "LOCAL_AGENT_REQUIRED_FOR_HOST_MUTATION",
-  "status": "SOURCE_READY_DEVELOPMENT_NOT_COMPLETE"
+  "status": "REPLACEMENT_IMPLEMENTED_HOST_CERTIFICATION_PENDING"
 }

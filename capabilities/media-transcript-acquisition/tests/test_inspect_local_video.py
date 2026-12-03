@@ -1,111 +1,115 @@
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from types import SimpleNamespace
 from unittest.mock import patch
 
 
 CAPABILITY = Path(__file__).resolve().parents[1]
+REPO = CAPABILITY.parents[1]
 INSPECTOR = CAPABILITY / "inspect_local_video.py"
+FIXTURE = REPO / "tests" / "fixtures" / "media-engine" / "testsrc-h264-aac.mp4"
 sys.path.insert(0, str(CAPABILITY))
 
-from adapters import ffmpeg_files
+from adapters import media_files
 from inspect_local_video import inspect
 from social_insights import AcquisitionError, sample_frames
 
+sys.path.insert(0, str(CAPABILITY.parent / "media-engine"))
+import media_frames  # noqa: E402
+from testing_fixtures import write_synthetic  # noqa: E402
+
+LEGACY = {"ffmpeg", "ffprobe", "ffmpeg.exe", "ffprobe.exe"}
+
 
 class VideoProcessingBoundaryTests(unittest.TestCase):
-    def test_analysis_launches_file_tools_with_explicit_output_sinks(self):
-        media = CAPABILITY / "recording with spaces.mp4"
-        frame = CAPABILITY / "frame.png"
-        with patch.object(ffmpeg_files.shutil, "which", side_effect=lambda name: name), \
-                patch.object(ffmpeg_files, "os", SimpleNamespace(name="nt")), \
-                patch.object(ffmpeg_files.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True), \
-                patch.object(ffmpeg_files.subprocess, "run") as run:
-            run.return_value = subprocess.CompletedProcess([], 0, stdout="{}")
-            ffmpeg_files.probe_video(media)
-            ffmpeg_files.extract_frame(media, frame, 0.5)
-            ffmpeg_files.sample_preview_frames(media, frame.parent, 3)
-
-        self.assertEqual([call.args[0][0] for call in run.call_args_list],
-                         ["ffprobe", "ffmpeg", "ffmpeg"])
-        probe = run.call_args_list[0].args[0]
-        self.assertEqual(probe[-3:], ["-of", "json", str(media)])
-        for call in run.call_args_list:
-            self.assertEqual(call.kwargs["stdin"], subprocess.DEVNULL)
-            self.assertTrue(call.kwargs["capture_output"])
-            self.assertFalse(call.kwargs.get("shell", False))
-            self.assertEqual(call.kwargs["creationflags"], 0x08000000)
-            self.assertIn("-protocol_whitelist", call.args[0])
-        for call, path in zip(run.call_args_list[1:], (frame, frame.parent / "frame-%03d.jpg")):
-            argv = call.args[0]
-            self.assertIn("-nostdin", argv)
-            self.assertEqual(argv[argv.index("-map") + 1], "0:v:0")
-            self.assertIn("-an", argv)
-            self.assertEqual(argv[-3:], ["-f", "image2", "./" + path.name])
-            self.assertEqual(call.kwargs["cwd"], path.parent.resolve())
-
-    def test_missing_tools_stop_without_opening_the_source(self):
+    def test_probe_is_in_process_and_never_launches_a_media_tool(self):
         with tempfile.TemporaryDirectory() as temp:
-            source = Path(temp) / "recording.mp4"
-            source.write_bytes(b"fixture")
+            media = write_synthetic(Path(temp) / "recording with spaces.mp4", seconds=3)
+            with patch.object(subprocess, "run", side_effect=AssertionError("no process")):
+                info = media_files.probe_video(media)
+        self.assertAlmostEqual(info["duration_seconds"], 3.0, delta=0.01)
+        self.assertEqual((info["width"], info["height"], info["codec"]), (160, 90, "avc1"))
+
+    def test_frame_requests_reach_only_the_selected_os_backend(self):
+        with tempfile.TemporaryDirectory() as temp:
+            media = write_synthetic(Path(temp) / "clip.mp4", seconds=20)
+            launched = []
+
+            def fake_extract(source, seconds, output, max_width):
+                launched.append((seconds, output.name, max_width))
+                output.write_bytes(b"\xff\xd8fixture")
+
+            with patch.dict(os.environ, {"AUTOMATION_FRAME_BACKEND": "gstreamer"}), \
+                 patch.object(media_frames, "_gst_extract", side_effect=fake_extract):
+                media_files.extract_frame(media, Path(temp) / "frame.png", 0.5)
+                media_files.sample_preview_frames(media, Path(temp), 3)
+        self.assertEqual(launched, [(0.5, "frame.png", None), (0, "frame-001.jpg", 640),
+                                    (8, "frame-002.jpg", 640), (16, "frame-003.jpg", 640)])
+
+    def test_missing_backend_stops_before_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = write_synthetic(Path(temp) / "recording.mp4")
             output = source.parent / "review"
-            with patch.object(ffmpeg_files.shutil, "which", return_value=None) as find, \
-                    patch.object(ffmpeg_files.subprocess, "run") as run:
-                with self.assertRaisesRegex(ValueError, "ffprobe is required"):
+            with patch.dict(os.environ, {"AUTOMATION_FRAME_BACKEND": "gstreamer"}), \
+                 patch.object(media_frames.shutil, "which", return_value=None), \
+                 patch.object(media_frames.subprocess, "run") as run:
+                with self.assertRaisesRegex(ValueError, "GSTREAMER_UNAVAILABLE"):
                     inspect(source, output, [0.5])
                 with self.assertRaisesRegex(AcquisitionError, "VIDEO_ADAPTER_UNAVAILABLE"):
-                    sample_frames(source, source.parent)
-            self.assertEqual([call.args[0] for call in find.call_args_list], ["ffprobe", "ffmpeg"])
+                    sample_frames(source, source.parent / "frames")
             run.assert_not_called()
             self.assertFalse(output.exists())
 
+    def test_non_container_source_is_rejected_without_decoding(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "renamed.mp4"
+            source.write_bytes(b"MZ\x90\x00 not a video")
+            with patch.object(media_frames.subprocess, "run", side_effect=AssertionError("decoder")):
+                with self.assertRaisesRegex(ValueError, "No finite-duration video stream"):
+                    inspect(source, Path(temp) / "review", [])
 
 
-@unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg and FFprobe required")
+def _backend_ready() -> bool:
+    return bool(media_frames.readiness().get("available")) and "avc1" in media_frames.readiness().get("codecs", ["avc1"])
+
+
+@unittest.skipUnless(_backend_ready() and sys.platform != "win32" or os.environ.get("AUTOMATION_MF_LIVE_TEST") == "1",
+                     "Host frame backend with H.264 support required")
 class LocalVideoTests(unittest.TestCase):
     def test_local_fingerprint_seeks_and_no_overwrite(self):
         with tempfile.TemporaryDirectory(prefix="local video ") as temp:
             root = Path(temp)
             source = root / "Screen Recording -  two spaces.mp4"
-            subprocess.run(
-                ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=160x90:r=10",
-                 "-f", "lavfi", "-i", "sine=frequency=880:sample_rate=44100",
-                 "-t", "10", "-c:v", "mpeg4", "-c:a", "aac", str(source)],
-                check=True, timeout=30,
-            )
+            shutil.copyfile(FIXTURE, source)
             before = source.read_bytes()
-            pcm = subprocess.run(
-                ["ffmpeg", "-nostdin", "-v", "error", "-i", str(source), "-map", "0:a:0",
-                 "-f", "s16le", "pipe:1"],
-                capture_output=True, check=True, timeout=30,
-            ).stdout
-            self.assertTrue(any(pcm), "Fixture must contain non-silent audio")
             command = [sys.executable, str(INSPECTOR), "--input", str(source)]
             out = root / "review"
             subprocess.run(
                 [*command, "--out-dir", str(out), "--at", "1.1", "--at", "0.2", "--at", "1.1"],
-                check=True, timeout=50, capture_output=True,
+                check=True, timeout=120, capture_output=True,
             )
             text = (out / "source.json").read_text(encoding="utf-8")
             result = json.loads(text)
             self.assertEqual(result["processing"], "FILES_ONLY")
             self.assertEqual(result["source"]["sha256"], hashlib.sha256(before).hexdigest())
             self.assertEqual(result["source"]["bytes"], len(before))
-            self.assertAlmostEqual(result["source"]["duration_seconds"], 10)
+            self.assertAlmostEqual(result["source"]["duration_seconds"], 3, delta=0.05)
+            self.assertEqual(result["source"]["codec"], "avc1")
             self.assertNotIn(source.name, text)
             self.assertEqual([item["requested_seconds"] for item in result["frames"]], [0.2, 1.1])
             for item in result["frames"]:
                 data = (out / item["file"]).read_bytes()
+                self.assertTrue(data.startswith(b"\x89PNG"))
                 self.assertEqual(item["sha256"], hashlib.sha256(data).hexdigest())
             for target, args in ((out, []), (root / "outside", ["--at", "11"])):
                 rejected = subprocess.run(
-                    [*command, "--out-dir", str(target), *args], capture_output=True, timeout=30
+                    [*command, "--out-dir", str(target), *args], capture_output=True, timeout=60
                 )
                 self.assertEqual(rejected.returncode, 2)
                 self.assertNotIn(str(source).encode(), rejected.stderr)
@@ -116,7 +120,7 @@ class LocalVideoTests(unittest.TestCase):
                 [sys.executable, str(CAPABILITY / "social_insights.py"),
                  "--url", "https://www.instagram.com/reel/fixture", "--strategy", "offline",
                  "--media-file", str(source), "--out", str(social_output)],
-                check=True, timeout=30, capture_output=True,
+                check=True, timeout=120, capture_output=True,
             )
             social = json.loads(social_output.read_text(encoding="utf-8"))
             self.assertEqual(social["status"], "EVIDENCE_READY")

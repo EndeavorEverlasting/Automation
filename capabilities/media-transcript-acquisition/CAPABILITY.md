@@ -44,7 +44,7 @@ Run `python -m unittest discover -s capabilities/media-transcript-acquisition/te
 
 ## Cross-platform social-media extension (incubating)
 
-The existing `acquire.py` YouTube-only contract and its receipts remain unchanged. The additive `social_insights.py` entrypoint introduces `automation.social-media-insights/v1`: HTTPS provider classification, optional `yt-dlp` retrieval, existing SRT/VTT normalization, local FFmpeg frame evidence, opt-in offline `faster-whisper` ASR and local Ollama multimodal technical-claim extraction. Every emitted model claim must reference real cue/frame IDs and remains externally unverified. The local output and media sidecars stay private.
+The existing `acquire.py` YouTube-only contract and its receipts remain unchanged. The additive `social_insights.py` entrypoint introduces `automation.social-media-insights/v1`: HTTPS provider classification, optional `yt-dlp` retrieval, existing SRT/VTT normalization, local frame evidence from the FFmpeg-free media engine (OS decoder), offline ASR (retired until a libav-free decoder path is certified) and local Ollama multimodal technical-claim extraction. Every emitted model claim must reference real cue/frame IDs and remains externally unverified. The local output and media sidecars stay private.
 
 See [SOCIAL_MEDIA_INSIGHTS.md](SOCIAL_MEDIA_INSIGHTS.md) for CLI usage, dependencies, cross-provider caveats, receipt statuses, seam review and the live-provider acceptance gate. Validation: `python -m unittest discover -s capabilities/media-transcript-acquisition/tests -v`. This addition has **no independently certified live Instagram extraction** and does not imply universal social-platform access.
 
@@ -56,6 +56,6 @@ Read [ARTIFACT_DELIVERY.md](ARTIFACT_DELIVERY.md) for command, modes, dependenci
 
 ## Cross-platform media host entrypoints
 
-The additive `automation.media-host/v1` interface provides `host_app.py` doctor/capture/verify/interactive, with thin Windows `Run-Media-Delivery.cmd` and Linux Mint `run-media-delivery.sh` wrappers. FFmpeg is a required host dependency even for video because stream merging may be necessary. Read `HOST_SETUP.md` and `docs/handoffs/MEDIA_ARTIFACT_HOST_CERTIFICATION_2026-11-06.md`. CI cannot certify real host provider access or local desktop behavior.
+The additive `automation.media-host/v1` interface provides `host_app.py` doctor/capture/verify/interactive, with thin Windows `Run-Media-Delivery.cmd` and Linux Mint `run-media-delivery.sh` wrappers. No FFmpeg dependency: split streams are muxed by the built-in container engine in `capabilities/media-engine`. Read `HOST_SETUP.md` and `docs/handoffs/MEDIA_ARTIFACT_HOST_CERTIFICATION_2026-11-06.md`. CI cannot certify real host provider access or local desktop behavior.
 
-For a private local recording, [file-only video processing](VIDEO_PROCESSING.md) provides `inspect_local_video.py` for a source fingerprint and timestamped frames. Social frame sampling uses the same file-only FFmpeg adapter.
+For a private local recording, [file-only video processing](VIDEO_PROCESSING.md) provides `inspect_local_video.py` for a source fingerprint and timestamped frames. Social frame sampling uses the same file-only media-engine adapter (`adapters/media_files.py`).

@@ -15,7 +15,18 @@ import struct
 import subprocess
 import sys
 
-BANNED = re.compile(r"\b(?:ffmpeg|ffprobe|libavcodec|libavformat|libavutil|avcodec|pyav)\b", re.I)
+BANNED = re.compile(r"\b(?:ffmpeg|ffprobe|libavcodec|libavformat|libavutil|avcodec|pyav)\b", re.I)  # media-exit-guard: ban list
+# A line may reference a banned name only to disable or reject it, and must say so
+# with this marker. Guarded lines are reported separately, never silently dropped.
+GUARD_MARKER = "media-exit-guard:"
+# Packages that ship or load libav*: forbidden in any dependency manifest.
+BANNED_PACKAGES = frozenset({  # media-exit-guard: ban list
+    "av", "pyav", "imageio-ffmpeg", "ffmpeg-python", "python-ffmpeg", "faster-whisper",  # media-exit-guard: ban list
+    "opencv-python", "opencv-python-headless", "opencv-contrib-python", "moviepy", "torchaudio", "decord",
+    "@ffmpeg/ffmpeg", "@ffmpeg-installer/ffmpeg", "fluent-ffmpeg", "ffmpeg-static", "ffprobe-static",  # media-exit-guard: ban list
+})
+MANIFESTS = ("requirements", "pyproject.toml", "package.json", "setup.cfg", "Pipfile")
+WINDOWS_VERSION = re.compile(r"ffmpeg-(\d+(?:\.\d+){1,3})", re.I)  # media-exit-guard: inventory pattern
 SOURCE_EXTENSIONS = frozenset({'.py', '.js', '.mjs', '.cjs', '.ts', '.tsx', '.cmd', '.bat', '.ps1', '.sh', '.toml', '.json', '.yaml', '.yml'})
 MAX_HEADER_BOXES = 256
 MAX_INSPECT_BYTES = 2 * 1024**3
@@ -29,28 +40,47 @@ def tracked_paths(root: Path) -> list[Path]:
     return [root / os.fsdecode(name) for name in p.stdout.split(b'\0') if name]
 
 
+def _manifest_packages(path: Path) -> set[str]:
+    text = path.read_text(encoding='utf-8', errors='replace')
+    if path.name == 'package.json':
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return set()
+        return {name.lower() for group in ('dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies')
+                for name in (data.get(group) or {})}
+    return {m.group(1).lower().replace('_', '-') for m in re.finditer(r"""^[\s"']*([A-Za-z0-9_.@/-]+)""", text, re.M)}
+
+
 def audit(root: Path) -> dict:
-    hits = []
+    hits, guarded, dependencies = [], [], []
     for path in tracked_paths(root):
         rel = path.relative_to(root).as_posix()
-        if (not path.is_file() or path.is_symlink() or path.stat().st_size > 1_000_000
-            or any(s in {'tests', 'test', 'vendor', 'node_modules', '.github'} for s in path.parts)
-            or path.suffix.lower() not in SOURCE_EXTENSIONS):
+        if not path.is_file() or path.is_symlink() or path.stat().st_size > 1_000_000:
+            continue
+        if path.name.startswith(MANIFESTS):
+            for package in sorted(_manifest_packages(path) & BANNED_PACKAGES):
+                dependencies.append({'file': rel, 'package': package})
+        # Documentation and handoffs describe the exit; tests assert the ban.
+        if (any(s in {'tests', 'test', 'vendor', 'node_modules', '.github', 'docs'} for s in path.parts)
+                or path.suffix.lower() not in SOURCE_EXTENSIONS):
             continue
         if rel.endswith(('.schema.json', '.v1.json')) or '/contracts/' in rel:
             continue
         for line_num, line in enumerate(path.read_text(encoding='utf-8', errors='replace').splitlines(), 1):
-            if BANNED.search(line):
-                hits.append({'file': rel, 'line': line_num})
+            if BANNED.search(line.replace('media-ffmpeg-exit', '')):
+                (guarded if GUARD_MARKER in line else hits).append({'file': rel, 'line': line_num})
+    blocked = bool(hits or dependencies)
     return {'contract': 'automation.media-ffmpeg-exit/v1',
-            'status': 'BLOCKED_LEGACY_MEDIA_DEPENDENCY' if hits else 'NO_DETECTED_REFERENCES',
-            'matches': hits, 'count': len(hits),
+            'status': 'BLOCKED_LEGACY_MEDIA_DEPENDENCY' if blocked else 'NO_DETECTED_REFERENCES',
+            'matches': hits, 'count': len(hits), 'dependency_matches': dependencies,
+            'guarded_references': guarded,
             'proof_ceiling': 'STATIC_TRACKED_SOURCE_ONLY_NOT_RUNTIME_OR_TRANSITIVE_DEPENDENCY_PROOF'}
 
 
 def inventory() -> dict:
     tools = []
-    for name in ('ffmpeg', 'ffprobe'):
+    for name in ('ffmpeg', 'ffprobe'):  # media-exit-guard: read-only inventory
         location = shutil.which(name)
         if location:
             path = Path(location).resolve()

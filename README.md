@@ -243,7 +243,7 @@ python -m unittest discover -s capabilities/link-media-extraction/tests -p 'test
 
 ## Local social-media artifact delivery (incubating)
 
-The [media artifact delivery CLI](capabilities/media-transcript-acquisition/ARTIFACT_DELIVERY.md) provides a user-authorized HTTPS URL → local private video, audio, or hybrid files with a SHA-256 receipt (`automation.media-artifact-delivery/v1`). It reuses the existing social source validation and yt-dlp/FFmpeg ecosystem; it does not run scheduled scraping or claim public provider access works without local certification.
+The [media artifact delivery CLI](capabilities/media-transcript-acquisition/ARTIFACT_DELIVERY.md) provides a user-authorized HTTPS URL → local private video, audio, or hybrid files with a SHA-256 receipt (`automation.media-artifact-delivery/v1`). It reuses the existing social source validation and yt-dlp, with muxing/extraction in the FFmpeg-free [media engine](capabilities/media-engine/README.md); it does not run scheduled scraping or claim public provider access works without local certification.
 
 ```powershell
 python capabilities/media-transcript-acquisition/deliver_artifact.py --url "https://www.youtube.com/shorts/pl0EltNU5p0" --mode video --output-dir "$env:LOCALAPPDATA\Automation\MediaDelivery"
