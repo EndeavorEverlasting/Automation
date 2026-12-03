@@ -88,6 +88,56 @@ class CaptureExperienceTests(unittest.TestCase):
             m.enqueue_batch(self.root, source)
         self.assertEqual(len(m.jobs(self.root)), 2)
 
+    def test_mid_batch_write_failure_rolls_back_entire_transaction(self):
+        source = Path(self.tmp.name) / "bulk.txt"
+        source.write_text("https://www.instagram.com/reel/C_123abc/\n"
+                          "https://www.instagram.com/reel/C_456abc/\n",
+                          encoding="utf-8")
+        original = m._enqueue_on_db
+        count = [0]
+        def fail_after_one(*args):
+            count[0] += 1
+            if count[0] == 2:
+                raise OSError("simulated transaction interruption")
+            return original(*args)
+        with patch.object(m, "_enqueue_on_db", side_effect=fail_after_one):
+            with self.assertRaises(OSError):
+                m.enqueue_batch(self.root, source, "video")
+        self.assertEqual(m.jobs(self.root), [])
+        successful = m.enqueue_batch(self.root, source, "video")
+        self.assertEqual(successful["new"], 2)
+        self.assertEqual(successful["deduplicated"], 0)
+
+    def test_doctor_proves_binary_versions_without_network_or_shell(self):
+        import subprocess
+        def version(argv, **kwargs):
+            self.assertFalse(kwargs["shell"])
+            self.assertIs(kwargs["stdin"], subprocess.DEVNULL)
+            self.assertIs(kwargs["stderr"], subprocess.DEVNULL)
+            self.assertEqual(kwargs["timeout"], 8)
+            self.assertIn(argv[1], ("--version", "-version"))
+            return subprocess.CompletedProcess(argv, 0, stdout=b"test-version 2026\n")
+        with patch.object(m.shutil, "which", side_effect=lambda tool: "/fake/" + tool), \
+             patch.object(m.subprocess, "run", side_effect=version):
+            report = m.doctor()
+        self.assertTrue(report["yt_dlp"])
+        self.assertTrue(report["ffmpeg"])
+        self.assertTrue(report["media_ready"])
+        self.assertEqual(report["yt_dlp_version"], "test-version 2026")
+        self.assertEqual(report["ffmpeg_version"], "test-version 2026")
+        self.assertEqual(report["proof_ceiling"],
+                         "LOCAL_BINARY_PREFLIGHT_NOT_MEDIA_OR_HOST_UI_CERTIFICATION")
+
+    def test_doctor_must_not_claim_readiness_for_broken_binary(self):
+        import subprocess
+        with patch.object(m.shutil, "which", side_effect=lambda tool: "/fake/" + tool), \
+             patch.object(m.subprocess, "run", side_effect=subprocess.TimeoutExpired("doctor", 8)):
+            report = m.doctor()
+        self.assertFalse(report["media_ready"])
+        self.assertFalse(report["yt_dlp"])
+        self.assertFalse(report["ffmpeg"])
+        self.assertIsNone(report["ffmpeg_version"])
+
     def test_batch_rejects_oversized_and_empty_lists(self):
         source = Path(self.tmp.name) / "urls.txt"
         source.write_text("# nothing here\n")
