@@ -1,0 +1,48 @@
+{
+  "schema_version": "automation.media-ffmpeg-exit/v1",
+  "owner": "EndeavorEverlasting/Automation",
+  "source_fork": {
+    "project": "GPAC MP4Box.js",
+    "canonical_url": "https://github.com/gpac/mp4box.js",
+    "pinned_commit": "ba75abc9138d2dcb1e7759aeff1a55bc060ad54e",
+    "upstream_package_version": "2.6.0",
+    "license": "BSD-3-Clause",
+    "local_destination": "capabilities/media-engine/vendor/mp4boxjs",
+    "import_command": [
+      "python",
+      "capabilities/media-engine/fork_source.py",
+      "--apply"
+    ],
+    "state": "SOURCE_IMPORT_NOT_YET_PROVED"
+  },
+  "goals": {
+    "disallowed_runtime_executables": [
+      "ffmpeg",
+      "ffprobe"
+    ],
+    "disallowed_linked_dependencies": [
+      "libavcodec",
+      "libavformat",
+      "libavutil"
+    ],
+    "host_policy": "No unverified media conversions. No FFmpeg invocation after migration, and no scanner suppression. Retire only exact identified package copies with rollback.",
+    "product": "video acquisition, mux/remux, metadata, audio extraction/transcoding, frames, subtitles and verifiable receipts"
+  },
+  "semantic_contracts": [
+    "automation.media-ffmpeg-exit/v1",
+    "automation.media-container-inspection/v1",
+    "automation.media-artifact-delivery/v1"
+  ],
+  "acceptance": [
+    "Fork pinned, licensed, source-imported, built and demonstrated FFmpeg-free",
+    "Every media consumer migrated with actual feature parity, no silent fallback",
+    "Runtime process tree, dependency manifests, binary import graph and installed packages show zero FFmpeg/FFprobe",
+    "Codec backends independently vetted; MP4Box.js alone does not implement codecs",
+    "Exact vulnerable FFmpeg 9.0.2 path/package determined and safely removed with rollback",
+    "Fresh NordVPN rescan clear, no old executable loadable",
+    "Windows and Linux evidence, privacy-safe receipts",
+    "PR exact-head tests, independent review, main integration readback, local host certification"
+  ],
+  "state": "IN_PROGRESS_NOT_COMPLETED",
+  "proof_ceiling": "Pinned upstream verified through GitHub; local fork import, replacement parity, host removal and live scanner clear NOT YET OBSERVED"
+}
