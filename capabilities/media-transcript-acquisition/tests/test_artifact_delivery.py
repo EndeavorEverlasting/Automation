@@ -60,6 +60,25 @@ class ArtifactDeliveryTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in receipt.parent.iterdir()), ["receipt.json", "video.mp4"])
         self.assertNotIn("utm_source", receipt.read_text())
 
+    def test_small_video_prefers_480p_and_proves_selection(self):
+        selected = []
+        def small_runner(argv, **kwargs):
+            selected.extend(argv)
+            return self.runner(argv, **kwargs)
+        with patch.object(d.shutil, "which", side_effect=self.which), \
+             patch.object(d.subprocess, "run", side_effect=small_runner):
+            packet, receipt = d.capture(self.url, "video", self.out, quality="small")
+        self.assertEqual(packet["status"], "DELIVERED")
+        self.assertEqual(packet["quality"], "small")
+        self.assertIn("bv*[height<=480]+ba/b[height<=480]/b", selected)
+        self.assertEqual(json.loads(receipt.read_text())["quality"], "small")
+
+    def test_quality_fails_closed_for_invalid_options(self):
+        for mode, quality in (("video", "unsafe"), ("audio", "small"),
+                              ("hybrid", "maximum"), ("video", "")):
+            with self.subTest(mode=mode, quality=quality), self.assertRaises(d.DeliveryError):
+                d.capture(self.url, mode, self.out, quality=quality)
+
     def test_audio_and_hybrid_have_independent_verified_artifacts(self):
         for mode in ("audio", "hybrid"):
             with self.subTest(mode=mode), \

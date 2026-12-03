@@ -1,13 +1,13 @@
 const BRIDGE = "http://127.0.0.1:8765";
 
-async function enqueue(url, mode = "video") {
+async function enqueue(url, mode = "video", quality = "best") {
   const stored = await chrome.storage.local.get("pairToken");
   if (!stored.pairToken) throw new Error("Open extension options and pair with your local capture app.");
   const response = await fetch(BRIDGE + "/enqueue", {
     method: "POST",
     headers: {"Authorization": "Bearer " + stored.pairToken,
               "Content-Type": "application/json"},
-    body: JSON.stringify({url, mode})
+    body: JSON.stringify({url, mode, quality})
   });
   if (!response.ok) throw new Error("Local capture refused the link (" + response.status + ").");
   return await response.json();
@@ -38,7 +38,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 });
 chrome.runtime.onMessage.addListener((request, _sender, reply) => {
   if (request?.action !== "enqueue") return false;
-  enqueue(request.url, request.mode)
+  enqueue(request.url, request.mode, request.quality)
     .then(packet => reply({ok: true, packet}))
     .catch(error => reply({ok: false, error: String(error.message)}));
   return true;

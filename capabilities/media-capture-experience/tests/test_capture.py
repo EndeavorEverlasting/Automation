@@ -25,6 +25,53 @@ class CaptureExperienceTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / "media"
         self.url = "https://www.instagram.com/reel/DgBUX6wir9n/?igsh=test"
 
+    def test_quality_dedup_and_mode_validation(self):
+        standard = m.enqueue(self.root, self.url, "video", quality="best")
+        compact = m.enqueue(self.root, self.url, "video", quality="small")
+        self.assertNotEqual(standard["job_id"], compact["job_id"])
+        self.assertTrue(m.enqueue(self.root, self.url, "video", quality="small")["deduplicated"])
+        with self.assertRaises(m.CaptureError) as exc:
+            m.enqueue(self.root, self.url, "audio", quality="small")
+        self.assertEqual(exc.exception.status, "INVALID_QUALITY")
+
+    def test_queue_migrates_prequality_database_in_place(self):
+        legacy_root = Path(self.tmp.name) / "legacy"
+        database = m.connect(legacy_root)
+        database.execute("DROP TABLE jobs")
+        database.execute("""CREATE TABLE jobs (
+ id TEXT PRIMARY KEY, url TEXT NOT NULL, provider TEXT NOT NULL,
+ mode TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+ receipt TEXT, failure TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+)""")
+        database.execute("INSERT INTO jobs VALUES (?,?,?,?,?,?,?,?,?,?)",
+                         ("a" * 32, "https://www.instagram.com/p/abc/", "instagram",
+                          "video", "queued", 0, None, None, 1, 1))
+        database.commit()
+        database.close()
+        migrated = m.connect(legacy_root)
+        values = dict(migrated.execute("SELECT * FROM jobs").fetchone())
+        migrated.close()
+        self.assertEqual(values["quality"], "best")
+        self.assertEqual(values["url"], "https://www.instagram.com/p/abc/")
+
+    def test_bridge_rejects_compact_photo_quality(self):
+        from urllib.error import HTTPError
+        bridge = m.Bridge(("127.0.0.1", 0), self.root)
+        thread = threading.Thread(target=bridge.serve_forever, daemon=True)
+        thread.start()
+        try:
+            body = json.dumps({"url": self.url, "mode": "photos", "quality": "small"}).encode()
+            request = Request("http://127.0.0.1:" + str(bridge.server_port) + "/enqueue",
+                              method="POST", data=body, headers={
+                                  "Authorization": "Bearer " + bridge.secret,
+                                  "Content-Type": "application/json"})
+            with self.assertRaises(HTTPError) as result:
+                urlopen(request, timeout=3)
+            self.assertEqual(result.exception.code, 400)
+        finally:
+            bridge.shutdown()
+            bridge.server_close()
+
     def test_batch_validates_before_queue_mutation(self):
         source = Path(self.tmp.name) / "urls.txt"
         source.write_text("# user-approved public links\n" + self.url + "\n"

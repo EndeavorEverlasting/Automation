@@ -9,6 +9,10 @@
       "audio",
       "hybrid",
       "photos"
+    ],
+    "quality": [
+      "best",
+      "small"
     ]
   },
   "states": [
@@ -42,7 +46,8 @@
   "proof": {
     "offline_tests": "required",
     "real_provider": "separately certified",
-    "android_build": "separately certified"
+    "android_build": "separately certified",
+    "requested_quality": "Host inspection required for actual resolution and file size"
   },
   "open_acceptance": [
     "full_carousel",
@@ -52,5 +57,6 @@
     "batch",
     "metadata_search",
     "voice"
-  ]
+  ],
+  "quality_scope": "Only video/hybrid; small prefers up to 480p when the provider has compatible formats"
 }

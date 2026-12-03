@@ -18,7 +18,7 @@ This is hosted orchestration, not a replacement for link-media-extraction or med
 
 ## 2 — Human workflow and intelligent defaults
 
-Default mode is video; users may request audio, hybrid or photos. Supported URL normalization strips Instagram tracking parameters. Repeated canonical URLs with the same mode deduplicate queued, running or still-present completed receipts. Original engine receipts and hashes remain authoritative. History presents recent queue states, search queries the indexed queue, batch validates up to 500 URLs before enqueueing, doctor reports installed prerequisites, and run drains pending jobs. Media stays in the user's private Downloads/Automation-Media root.
+Default mode is video; users may request audio, hybrid or photos. Video/hybrid quality can be `best` or `small` (480p-preferred), subject to available source formats. Audio/photos always use `best` as a neutral default. Supported URL normalization strips Instagram tracking parameters. Repeated canonical URLs with the same mode deduplicate queued, running or still-present completed receipts. Original engine receipts and hashes remain authoritative. History presents recent queue states, search queries the indexed queue, batch validates up to 500 URLs before enqueueing, doctor reports installed prerequisites, and run drains pending jobs. Media stays in the user's private Downloads/Automation-Media root.
 
 Image previews extracted from Open Graph metadata may be cropped. A MEDIA_EXTRACTED receipt is not a guarantee that an entire carousel has been recovered.
 
@@ -51,7 +51,7 @@ There is no attempt to bypass authentication, HTTP 403, cookies, MFA, CAPTCHA, D
     python capabilities/media-capture-experience/capture.py run
     python capabilities/media-capture-experience/capture.py history
     python capabilities/media-capture-experience/capture.py search --query "instagram.com/reel/"
-    python capabilities/media-capture-experience/capture.py batch --file urls.txt --mode video
+    python capabilities/media-capture-experience/capture.py batch --file urls.txt --mode video --quality small
     python -m unittest discover -s capabilities/media-capture-experience/tests -v
 
 The bridge has no media-serving route. Only authenticated job metadata can be read. Remote service binding is blocked without certificate/key; Android additionally requires a certificate trusted by Android's system trust store. Browser pairing needs the token displayed by the user-launched pair-token command. The token should be rotated by deleting it only when the bridge is stopped and re-pairing the extension.
@@ -60,4 +60,4 @@ The bridge has no media-serving route. Only authenticated job metadata can be re
 
 Source, offline tests, PR, merge, deployment, desktop GUI observation, Android APK build, provider retrieval and live end-to-end certification are independent states. Offline tests use synthetic data and mocked execution. A real host certification must check current main, run doctor, capture a user-authorized URL, verify its engine receipt, and observe browser/Windows/Android paths independently.
 
-Still open: full carousel coverage; original-versus-small quality selection; original creator metadata and naming; searchable indexed history beyond queue states; more capable batch UX; one-click installer; polished Windows tray controls; live Android APK; voice/Voxium dispatch; multi-host HTTPS pairing. These are pending features, not claimed capabilities. Keep their implementation on the same canonical ownership path rather than forking a separate downloader.
+Still open: full carousel coverage; independently measured quality and exact output dimensions; original creator metadata and naming; searchable indexed history beyond queue states; more capable batch UX; one-click installer; polished Windows tray controls; live Android APK; voice/Voxium dispatch; multi-host HTTPS pairing. These are pending features, not claimed capabilities. Keep their implementation on the same canonical ownership path rather than forking a separate downloader.

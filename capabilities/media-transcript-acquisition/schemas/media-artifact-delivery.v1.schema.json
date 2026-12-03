@@ -110,6 +110,13 @@
         "LOCAL_FILES_HASHED_NOT_PROVIDER_CERTIFIED",
         "NO_ARTIFACT_DELIVERED"
       ]
+    },
+    "quality": {
+      "enum": [
+        "best",
+        "small"
+      ],
+      "description": "Requested video quality preference; best when absent on legacy receipts"
     }
   },
   "allOf": [

@@ -33,13 +33,14 @@ from core.normalize import NormalizeError, classify_https_source
 
 CONTRACT = "automation.media-capture-experience/v1"
 MODES = ("video", "audio", "hybrid", "photos")
+QUALITIES = ("best", "small")
 MAX_ATTEMPTS = 2
 MAX_BATCH_URLS = 500
 MAX_BATCH_BYTES = 256_000
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
  id TEXT PRIMARY KEY, url TEXT NOT NULL, provider TEXT NOT NULL,
- mode TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+ mode TEXT NOT NULL, quality TEXT NOT NULL DEFAULT 'best', state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
  receipt TEXT, failure TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, created_at);
@@ -80,6 +81,10 @@ def connect(root: Path) -> sqlite3.Connection:
     db = sqlite3.connect(base / ".capture" / "queue.sqlite3", timeout=10)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    # Non-destructive migration for private queues created by earlier releases.
+    with db:
+        if "quality" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+            db.execute("ALTER TABLE jobs ADD COLUMN quality TEXT NOT NULL DEFAULT 'best'")
     return db
 
 
@@ -93,9 +98,12 @@ def normalize(url: str) -> tuple[str, str]:
     return provider, canonical
 
 
-def enqueue(root: Path, url: str, mode: str = "video", force: bool = False) -> dict:
+def enqueue(root: Path, url: str, mode: str = "video", force: bool = False,
+            quality: str = "best") -> dict:
     if mode not in MODES:
         raise CaptureError("INVALID_MODE")
+    if quality not in QUALITIES or (quality != "best" and mode in {"audio", "photos"}):
+        raise CaptureError("INVALID_QUALITY")
     provider, canonical = normalize(url)
     now = int(time.time())
     db = connect(root)
@@ -103,9 +111,9 @@ def enqueue(root: Path, url: str, mode: str = "video", force: bool = False) -> d
         with db:
             if not force:
                 existing = db.execute(
-                    "SELECT * FROM jobs WHERE url=? AND mode=? "
+                    "SELECT * FROM jobs WHERE url=? AND mode=? AND quality=? "
                     "AND state IN ('queued','running','complete') ORDER BY created_at DESC LIMIT 1",
-                    (canonical, mode)
+                    (canonical, mode, quality)
                 ).fetchone()
                 if existing and (existing["state"] != "complete" or (
                     existing["receipt"] and Path(existing["receipt"]).is_file()
@@ -114,9 +122,9 @@ def enqueue(root: Path, url: str, mode: str = "video", force: bool = False) -> d
                             "state": existing["state"], "deduplicated": True}
             job_id = uuid.uuid4().hex
             db.execute(
-                "INSERT INTO jobs(id,url,provider,mode,state,created_at,updated_at) "
-                "VALUES (?,?,?,?,'queued',?,?)",
-                (job_id, canonical, provider, mode, now, now)
+                "INSERT INTO jobs(id,url,provider,mode,quality,state,created_at,updated_at) "
+                "VALUES (?,?,?,?,?,'queued',?,?)",
+                (job_id, canonical, provider, mode, quality, now, now)
             )
         return {"contract": CONTRACT, "job_id": job_id,
                 "state": "queued", "deduplicated": False}
@@ -137,10 +145,13 @@ def jobs(root: Path, limit: int = 30) -> list[dict]:
 
 
 
-def enqueue_batch(root: Path, source_file: Path, mode: str = "video") -> dict:
+def enqueue_batch(root: Path, source_file: Path, mode: str = "video",
+                  quality: str = "best") -> dict:
     """Validate a whole UTF-8 URL list before mutating the queue."""
     if mode not in MODES:
         raise CaptureError("INVALID_MODE")
+    if quality not in QUALITIES or (quality != "best" and mode in {"audio", "photos"}):
+        raise CaptureError("INVALID_QUALITY")
     if source_file.is_symlink() or not source_file.is_file():
         raise CaptureError("INVALID_BATCH_FILE")
     if source_file.stat().st_size > MAX_BATCH_BYTES:
@@ -156,7 +167,7 @@ def enqueue_batch(root: Path, source_file: Path, mode: str = "video") -> dict:
     # No partial queue population due to malformed source lines.
     for line in lines:
         normalize(line)
-    results = [enqueue(root, line, mode) for line in lines]
+    results = [enqueue(root, line, mode, quality=quality) for line in lines]
     return {"contract": CONTRACT, "status": "QUEUED",
             "total": len(results),
             "new": sum(not item["deduplicated"] for item in results),
@@ -270,7 +281,8 @@ def execute(job: dict, root: Path) -> Path:
     else:
         command = [sys.executable, str(VIDEO / "deliver_artifact.py"),
                    "--url", job["url"], "--mode", job["mode"],
-                   "--output-dir", str(directory), "--timeout", "300"]
+                   "--output-dir", str(directory), "--timeout", "300",
+                   "--quality", job.get("quality", "best")]
     options = {}
     if os.name == "nt":
         options["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
@@ -424,9 +436,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < length <= 8192:
                 raise CaptureError("INVALID_REQUEST")
             body = json.loads(self.rfile.read(length))
-            if not isinstance(body, dict) or set(body) - {"url", "mode"}:
+            if not isinstance(body, dict) or set(body) - {"url", "mode", "quality"}:
                 raise CaptureError("INVALID_REQUEST")
-            packet = enqueue(self.server.root, body.get("url"), body.get("mode", "video"))
+            packet = enqueue(self.server.root, body.get("url"), body.get("mode", "video"),
+                             quality=body.get("quality", "best"))
         except (CaptureError, ValueError, TypeError) as exc:
             self.reply(400, {"status": getattr(exc, "status", "INVALID_REQUEST")})
             return
@@ -439,7 +452,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         # No raw user media is served. Authenticated metadata only.
         recent = [{"job_id": job["id"], "state": job["state"],
-                   "mode": job["mode"], "failure": job["failure"]}
+                   "mode": job["mode"], "quality": job["quality"],
+                   "failure": job["failure"]}
                   for job in jobs(self.server.root, 30)]
         self.reply(200, {"contract": CONTRACT, "jobs": recent})
 
@@ -481,6 +495,7 @@ def gui(root: Path, port: int = 8765) -> int:
     app.geometry("650x500")
     text = tk.StringVar()
     mode = tk.StringVar(value="video")
+    quality = tk.StringVar(value="best")
     watch = tk.BooleanVar(value=False)
     status = tk.StringVar(value="Paste an authorized link to begin.")
     latest_clipboard = [""]
@@ -490,6 +505,11 @@ def gui(root: Path, port: int = 8765) -> int:
     modes.pack(pady=8)
     for name in MODES:
         ttk.Radiobutton(modes, text=name.title(), variable=mode, value=name).pack(side="left", padx=7)
+    qualities = ttk.Frame(app)
+    qualities.pack(pady=2)
+    ttk.Label(qualities, text="Video quality:").pack(side="left")
+    ttk.Radiobutton(qualities, text="Best available", variable=quality, value="best").pack(side="left", padx=5)
+    ttk.Radiobutton(qualities, text="Smaller (480p preferred)", variable=quality, value="small").pack(side="left", padx=5)
     search_text = tk.StringVar()
     ttk.Label(app, text="Search saved sources and queue history").pack()
     ttk.Entry(app, textvariable=search_text, width=72).pack(padx=18, fill="x")
@@ -507,7 +527,7 @@ def gui(root: Path, port: int = 8765) -> int:
         status.set("Processing queued captures. Results appear below.")
     def add():
         try:
-            packet = enqueue(root, text.get(), mode.get())
+            packet = enqueue(root, text.get(), mode.get(), quality=quality.get())
         except CaptureError as exc:
             messagebox.showerror("Cannot capture", exc.status)
             return
@@ -555,6 +575,7 @@ def main(argv: list[str] | None = None) -> int:
     cmd = sub.add_parser("enqueue")
     cmd.add_argument("--url", required=True)
     cmd.add_argument("--mode", choices=MODES, default="video")
+    cmd.add_argument("--quality", choices=QUALITIES, default="best")
     cmd.add_argument("--force", action="store_true")
     sub.add_parser("run")
     sub.add_parser("history")
@@ -563,6 +584,7 @@ def main(argv: list[str] | None = None) -> int:
     batch = sub.add_parser("batch")
     batch.add_argument("--file", required=True, type=Path)
     batch.add_argument("--mode", choices=MODES, default="video")
+    batch.add_argument("--quality", choices=QUALITIES, default="best")
     sub.add_parser("doctor")
     sub.add_parser("pair-token")
     ui = sub.add_parser("gui")
@@ -575,7 +597,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "enqueue":
-            packet = enqueue(args.output_dir, args.url, args.mode, args.force)
+            packet = enqueue(args.output_dir, args.url, args.mode, args.force, args.quality)
         elif args.command == "run":
             packet = {"contract": CONTRACT, "results": work_all(args.output_dir)}
         elif args.command == "history":
@@ -583,7 +605,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "search":
             packet = {"contract": CONTRACT, "jobs": search_history(args.output_dir, args.query)}
         elif args.command == "batch":
-            packet = enqueue_batch(args.output_dir, args.file, args.mode)
+            packet = enqueue_batch(args.output_dir, args.file, args.mode, args.quality)
         elif args.command == "doctor":
             packet = doctor()
         elif args.command == "pair-token":
