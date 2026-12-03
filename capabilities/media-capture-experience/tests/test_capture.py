@@ -64,7 +64,7 @@ class CaptureExperienceTests(unittest.TestCase):
     def test_worker_records_real_receipt_path_only_after_execute(self):
         item = m.enqueue(self.root, self.url)
         proof = self.root / "done.json"
-        proof.parent.mkdir(parents=True)
+        proof.parent.mkdir(parents=True, exist_ok=True)
         proof.write_text("{}")
         with patch.object(m, "execute", return_value=proof):
             result = m.work_once(self.root)
