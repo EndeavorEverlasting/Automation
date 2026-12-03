@@ -103,6 +103,7 @@ class ArtifactDeliveryTests(unittest.TestCase):
         schema = json.loads((ROOT / "schemas/media-artifact-delivery.v1.schema.json").read_text())
         Draft202012Validator(schema).validate(packet)
         self.assertFalse(Draft202012Validator(schema).is_valid(dict(packet, mode="audio")))
+        self.assertFalse(Draft202012Validator(schema).is_valid(dict(packet, mode="audio", quality="small")))
 
     def test_direct_unavailable_format_does_not_fall_back(self):
         with patch.object(d.shutil, "which", return_value="/test/yt-dlp") as lookup, \
