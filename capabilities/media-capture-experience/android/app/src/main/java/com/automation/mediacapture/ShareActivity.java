@@ -28,7 +28,7 @@ public final class ShareActivity extends Activity {
     private static final Pattern LINK = Pattern.compile(
             "https://(?:www\\.)?instagram\\.com/(?:p|reel|tv)/[A-Za-z0-9_-]+/?(?:\\?[^\\s]*)?");
     private EditText endpoint, token, mediaUrl;
-    private Spinner mode;
+    private Spinner mode, quality;
     private TextView status;
 
     @Override public void onCreate(Bundle state) {
@@ -55,6 +55,10 @@ public final class ShareActivity extends Activity {
         String[] modes = {"video", "audio", "hybrid", "photos"};
         mode.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, modes));
         layout.addView(mode);
+        quality = new Spinner(this);
+        quality.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+                new String[] {"best", "small"}));
+        layout.addView(quality);
 
         Button send = new Button(this);
         send.setText("Queue on paired computer");
@@ -88,7 +92,8 @@ public final class ShareActivity extends Activity {
             }
             prefs.edit().putString("endpoint", address).putString("token", secret).apply();
             status.setText("Sending to the paired computer...");
-            new Thread(() -> deliver(address, secret, source, (String) mode.getSelectedItem())).start();
+            new Thread(() -> deliver(address, secret, source, (String) mode.getSelectedItem(),
+                    (String) quality.getSelectedItem())).start();
         });
     }
 
@@ -119,7 +124,8 @@ public final class ShareActivity extends Activity {
         acceptIntent(intent);
     }
 
-    private void deliver(String address, String secret, String source, String chosenMode) {
+    private void deliver(String address, String secret, String source, String chosenMode,
+                         String chosenQuality) {
         HttpURLConnection connection = null;
         String message;
         try {
@@ -132,7 +138,8 @@ public final class ShareActivity extends Activity {
             connection.setRequestProperty("Authorization", "Bearer " + secret);
             connection.setRequestProperty("Content-Type", "application/json");
             byte[] body = new JSONObject().put("url", source)
-                    .put("mode", chosenMode).toString().getBytes(StandardCharsets.UTF_8);
+                    .put("mode", chosenMode).put("quality", chosenQuality)
+                    .toString().getBytes(StandardCharsets.UTF_8);
             try (OutputStream stream = connection.getOutputStream()) { stream.write(body); }
             int code = connection.getResponseCode();
             message = code == 202 ? "Queued on host. Check its queue for verified completion."
