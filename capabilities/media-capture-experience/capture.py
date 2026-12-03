@@ -478,7 +478,7 @@ def gui(root: Path, port: int = 8765) -> int:
     root = checked_root(root)
     app = tk.Tk()
     app.title("Automation Media Capture")
-    app.geometry("650x455")
+    app.geometry("650x500")
     text = tk.StringVar()
     mode = tk.StringVar(value="video")
     watch = tk.BooleanVar(value=False)
@@ -490,11 +490,15 @@ def gui(root: Path, port: int = 8765) -> int:
     modes.pack(pady=8)
     for name in MODES:
         ttk.Radiobutton(modes, text=name.title(), variable=mode, value=name).pack(side="left", padx=7)
+    search_text = tk.StringVar()
+    ttk.Label(app, text="Search saved sources and queue history").pack()
+    ttk.Entry(app, textvariable=search_text, width=72).pack(padx=18, fill="x")
     listing = tk.Listbox(app, height=11)
     listing.pack(fill="both", expand=True, padx=18, pady=7)
     def refresh():
         listing.delete(0, "end")
-        for item in jobs(root, 25):
+        matches = search_history(root, search_text.get(), 25) if search_text.get() else jobs(root, 25)
+        for item in matches:
             listing.insert("end", "{} | {} | {}".format(
                 item["state"].upper(), item["mode"], item["url"][:78]))
         app.after(2500, refresh)
