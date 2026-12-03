@@ -18,13 +18,13 @@ This is hosted orchestration, not a replacement for link-media-extraction or med
 
 ## 2 — Human workflow and intelligent defaults
 
-Default mode is video; users may request audio, hybrid or photos. Video/hybrid quality can be `best` or `small` (480p-preferred), subject to available source formats. Audio/photos always use `best` as a neutral default. Supported URL normalization strips Instagram tracking parameters. Repeated canonical URLs with the same mode deduplicate queued, running or still-present completed receipts. Original engine receipts and hashes remain authoritative. History presents recent queue states, search queries the indexed queue, batch validates up to 500 URLs before enqueueing, doctor reports installed prerequisites, and run drains pending jobs. Media stays in the user's private Downloads/Automation-Media root.
+Default mode is video; users may request audio, hybrid or photos. Video/hybrid quality can be `best` or `small` (480p-preferred), subject to available source formats. Audio/photos always use `best` as a neutral default. Supported URL normalization strips Instagram tracking parameters. Repeated canonical URLs with the same mode deduplicate queued, running or still-present completed receipts. Original engine receipts and hashes remain authoritative. History presents recent queue states, search queries the indexed queue, batch validates up to 500 URLs before enqueueing, doctor executes bounded, network-free yt-dlp/FFmpeg version probes and distinguishes binary readiness from installed-path presence; run drains pending jobs and returns a failure code if any capture is blocked. Media stays in the user's private Downloads/Automation-Media root.
 
 Image previews extracted from Open Graph metadata may be cropped. A MEDIA_EXTRACTED receipt is not a guarantee that an entire carousel has been recovered.
 
 ## 3 — Queue and reliability
 
-SQLite stores a durable queue. Atomic claims prevent duplicate local workers from taking the same queued item; a running job abandoned over 20 minutes is recovered up to two attempts. Errors are typed. A job becomes complete only after the existing video/audio receipt passes SHA-256 verification or a link-media receipt and its artifacts pass separate hash verification. Provider failures are not mislabeled as missing media. Local queues and secrets never enter source control.
+SQLite stores a durable queue. Batch admission validates every URL before a single write transaction and rolls all insertions back on failure. Atomic claims prevent duplicate local workers from taking the same queued item; a running job abandoned over 20 minutes is recovered up to two attempts. Errors are typed. A job becomes complete only after the existing video/audio receipt passes SHA-256 verification or a link-media receipt and its artifacts pass separate hash verification. Provider failures are not mislabeled as missing media. Local queues and secrets never enter source control.
 
 ## 4 — Secure provider and bridge boundaries
 
