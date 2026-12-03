@@ -48,7 +48,11 @@ try {
     $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync([string]$req.source)) ([Windows.Storage.StorageFile])
     $clip = Await ([Windows.Media.Editing.MediaClip]::CreateFromFileAsync($file)) ([Windows.Media.Editing.MediaClip])
     $composition = New-Object Windows.Media.Editing.MediaComposition
-    $composition.Clips.Add($clip)
+    # WinRT IVector projects as IList, but PowerShell cannot call .Add on the raw
+    # System.__ComObject. Insert via the declared IList`1 property type works.
+    $clipsProperty = [Windows.Media.Editing.MediaComposition].GetProperty('Clips')
+    $clipsProperty.PropertyType.GetMethod('Insert').Invoke(
+        $clipsProperty.GetValue($composition), @([int]0, $clip))
 
     $written = @()
     foreach ($frame in $req.frames) {

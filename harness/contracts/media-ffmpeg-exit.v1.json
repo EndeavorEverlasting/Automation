@@ -47,8 +47,8 @@
     "Windows and Linux evidence, privacy-safe receipts",
     "PR exact-head tests, independent review, main integration readback, local host certification"
   ],
-  "state": "REPLACEMENT_IMPLEMENTED_HOST_CERTIFICATION_PENDING",
-  "proof_ceiling": "Source, unit and Linux live-decode proof only; Windows MF live decode, host removal and NordVPN rescan pending",
+  "state": "REPLACEMENT_IMPLEMENTED_WINDOWS_MF_AND_HOST_REMOVAL_OBSERVED_MERGE_PENDING",
+  "proof_ceiling": "Source, unit, Linux GStreamer and Windows Media Foundation live-decode observed; host Gyan.FFmpeg.Essentials removed; NordVPN rescan and main merge still pending",
   "implementation": {
     "container_engine": "capabilities/media-engine/media_isobmff.py",
     "frame_backends": {
@@ -77,10 +77,10 @@
     "replacement_implemented": "OBSERVED_IN_SOURCE",
     "tests_executed": "OBSERVED_LINUX_INCLUDING_LIVE_GSTREAMER_H264_DECODE",
     "static_audit_zero_references": "OBSERVED",
-    "windows_media_foundation_live": "NOT_YET_OBSERVED",
+    "windows_media_foundation_live": "OBSERVED_AUTOMATION_MF_LIVE_TEST_ON_HOST",
     "main_merged": "NOT_YET_OBSERVED",
     "host_package_identified": "OBSERVED_WINGET_Gyan.FFmpeg.Essentials_9.0.2",
-    "binary_removed": "NOT_YET_OBSERVED",
+    "binary_removed": "OBSERVED_SETTINGS_UNINSTALL_AND_HOST_INVENTORY_EMPTY",
     "scanner_clear": "NOT_YET_OBSERVED",
     "runtime_process_trace": "NOT_YET_OBSERVED"
   }
