@@ -34,6 +34,8 @@ from core.normalize import NormalizeError, classify_https_source
 CONTRACT = "automation.media-capture-experience/v1"
 MODES = ("video", "audio", "hybrid", "photos")
 MAX_ATTEMPTS = 2
+MAX_BATCH_URLS = 500
+MAX_BATCH_BYTES = 256_000
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
  id TEXT PRIMARY KEY, url TEXT NOT NULL, provider TEXT NOT NULL,
@@ -133,6 +135,50 @@ def jobs(root: Path, limit: int = 30) -> list[dict]:
     finally:
         db.close()
 
+
+
+def enqueue_batch(root: Path, source_file: Path, mode: str = "video") -> dict:
+    """Validate a whole UTF-8 URL list before mutating the queue."""
+    if mode not in MODES:
+        raise CaptureError("INVALID_MODE")
+    if source_file.is_symlink() or not source_file.is_file():
+        raise CaptureError("INVALID_BATCH_FILE")
+    if source_file.stat().st_size > MAX_BATCH_BYTES:
+        raise CaptureError("BATCH_TOO_LARGE")
+    try:
+        content = source_file.read_text(encoding="utf-8-sig")
+    except (UnicodeError, OSError):
+        raise CaptureError("INVALID_BATCH_FILE") from None
+    lines = [line.strip() for line in content.splitlines()
+             if line.strip() and not line.lstrip().startswith("#")]
+    if not lines or len(lines) > MAX_BATCH_URLS:
+        raise CaptureError("INVALID_BATCH_COUNT")
+    # No partial queue population due to malformed source lines.
+    for line in lines:
+        normalize(line)
+    results = [enqueue(root, line, mode) for line in lines]
+    return {"contract": CONTRACT, "status": "QUEUED",
+            "total": len(results),
+            "new": sum(not item["deduplicated"] for item in results),
+            "deduplicated": sum(item["deduplicated"] for item in results),
+            "job_ids": [item["job_id"] for item in results]}
+
+
+def search_history(root: Path, query: str, limit: int = 100) -> list[dict]:
+    """Search the complete local queue index, not merely the latest 30 jobs."""
+    if not isinstance(query, str) or len(query) > 250:
+        raise CaptureError("INVALID_SEARCH")
+    escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    db = connect(root)
+    try:
+        rows = db.execute(
+            "SELECT * FROM jobs WHERE url LIKE ? ESCAPE '\\' "
+            "ORDER BY created_at DESC,rowid DESC LIMIT ?",
+            ("%" + escaped + "%", max(1, min(limit, 500)))
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        db.close()
 
 def claim(root: Path) -> dict | None:
     db = connect(root)
@@ -432,7 +478,7 @@ def gui(root: Path, port: int = 8765) -> int:
     root = checked_root(root)
     app = tk.Tk()
     app.title("Automation Media Capture")
-    app.geometry("650x455")
+    app.geometry("650x500")
     text = tk.StringVar()
     mode = tk.StringVar(value="video")
     watch = tk.BooleanVar(value=False)
@@ -444,11 +490,15 @@ def gui(root: Path, port: int = 8765) -> int:
     modes.pack(pady=8)
     for name in MODES:
         ttk.Radiobutton(modes, text=name.title(), variable=mode, value=name).pack(side="left", padx=7)
+    search_text = tk.StringVar()
+    ttk.Label(app, text="Search saved sources and queue history").pack()
+    ttk.Entry(app, textvariable=search_text, width=72).pack(padx=18, fill="x")
     listing = tk.Listbox(app, height=11)
     listing.pack(fill="both", expand=True, padx=18, pady=7)
     def refresh():
         listing.delete(0, "end")
-        for item in jobs(root, 25):
+        matches = search_history(root, search_text.get(), 25) if search_text.get() else jobs(root, 25)
+        for item in matches:
             listing.insert("end", "{} | {} | {}".format(
                 item["state"].upper(), item["mode"], item["url"][:78]))
         app.after(2500, refresh)
@@ -508,6 +558,11 @@ def main(argv: list[str] | None = None) -> int:
     cmd.add_argument("--force", action="store_true")
     sub.add_parser("run")
     sub.add_parser("history")
+    lookup = sub.add_parser("search")
+    lookup.add_argument("--query", required=True)
+    batch = sub.add_parser("batch")
+    batch.add_argument("--file", required=True, type=Path)
+    batch.add_argument("--mode", choices=MODES, default="video")
     sub.add_parser("doctor")
     sub.add_parser("pair-token")
     ui = sub.add_parser("gui")
@@ -525,6 +580,10 @@ def main(argv: list[str] | None = None) -> int:
             packet = {"contract": CONTRACT, "results": work_all(args.output_dir)}
         elif args.command == "history":
             packet = {"contract": CONTRACT, "jobs": jobs(args.output_dir)}
+        elif args.command == "search":
+            packet = {"contract": CONTRACT, "jobs": search_history(args.output_dir, args.query)}
+        elif args.command == "batch":
+            packet = enqueue_batch(args.output_dir, args.file, args.mode)
         elif args.command == "doctor":
             packet = doctor()
         elif args.command == "pair-token":

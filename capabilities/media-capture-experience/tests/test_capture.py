@@ -25,6 +25,44 @@ class CaptureExperienceTests(unittest.TestCase):
         self.root = Path(self.tmp.name) / "media"
         self.url = "https://www.instagram.com/reel/DgBUX6wir9n/?igsh=test"
 
+    def test_batch_validates_before_queue_mutation(self):
+        source = Path(self.tmp.name) / "urls.txt"
+        source.write_text("# user-approved public links\n" + self.url + "\n"
+                          + "https://www.instagram.com/reel/DgBUX6wir9n/\n"
+                          + "https://www.instagram.com/p/C1abcD_123/\n", encoding="utf-8")
+        report = m.enqueue_batch(self.root, source, "photos")
+        self.assertEqual(report["status"], "QUEUED")
+        self.assertEqual(report["total"], 3)
+        self.assertEqual(report["new"], 2)
+        self.assertEqual(report["deduplicated"], 1)
+        self.assertEqual(len(m.jobs(self.root)), 2)
+        source.write_text(self.url + "\nhttps://attacker.example/post\n", encoding="utf-8")
+        with self.assertRaises(m.CaptureError):
+            m.enqueue_batch(self.root, source)
+        self.assertEqual(len(m.jobs(self.root)), 2)
+
+    def test_batch_rejects_oversized_and_empty_lists(self):
+        source = Path(self.tmp.name) / "urls.txt"
+        source.write_text("# nothing here\n")
+        with self.assertRaises(m.CaptureError) as err:
+            m.enqueue_batch(self.root, source)
+        self.assertEqual(err.exception.status, "INVALID_BATCH_COUNT")
+        source.write_text(self.url + "\n" * (m.MAX_BATCH_BYTES + 1))
+        with self.assertRaises(m.CaptureError) as err:
+            m.enqueue_batch(self.root, source)
+        self.assertEqual(err.exception.status, "BATCH_TOO_LARGE")
+
+    def test_search_history_is_literal_and_not_limited_to_recent_items(self):
+        url = "https://www.instagram.com/reel/C_123abc/"
+        m.enqueue(self.root, url, "video")
+        m.enqueue(self.root, "https://www.instagram.com/p/Xn77-___/", "photos")
+        result = m.search_history(self.root, "C_123")
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["url"], url)
+        self.assertEqual(m.search_history(self.root, "never-seen"), [])
+        with self.assertRaises(m.CaptureError):
+            m.search_history(self.root, "x" * 251)
+
     def test_source_allowlist_and_canonical_dedup(self):
         first = m.enqueue(self.root, self.url, "video")
         duplicate = m.enqueue(self.root, "https://www.instagram.com/reel/DgBUX6wir9n/", "video")
