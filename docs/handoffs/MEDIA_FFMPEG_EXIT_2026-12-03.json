@@ -3,25 +3,35 @@
   "parent_objective": "Remove FFmpeg/FFprobe/libav* entirely from Automation's media supply chain, fork non-FFmpeg source and build full media feature parity",
   "repo": "EndeavorEverlasting/Automation",
   "owner": "capabilities/media-engine",
-  "current_pr": 64,
+  "current_pr": 65,
+  "merged_main": "97f719876259ffdbe5b448de27f0d9e29124945a",
   "security_observation": {
     "provider": "NordVPN Vulnerability Detection",
     "ffmpeg_version": "9.0.2",
     "severity_label": "critical",
     "finding_cve": "UNKNOWN",
     "installed_path": "WINGET_USER_PACKAGES_DIRECTORY (redacted)",
-    "status": "UNRESOLVED",
+    "status": "PACKAGE_REMOVED_SCANNER_CLEAR_PENDING",
     "installed_owner": "winget",
     "installed_package_id": "Gyan.FFmpeg.Essentials",
     "installed_build": "9.0.2-essentials_build",
-    "origin": "Installed per the former HOST_SETUP.md winget example"
+    "origin": "Installed per the former HOST_SETUP.md winget example",
+    "removal": "Uninstalled via Windows Settings; host_remediation inventory NO_LEGACY_MEDIA_TOOLS_FOUND; winget lists no FFmpeg"
+  },
+  "windows_process_tree": {
+    "status": "OBSERVED",
+    "mode": "hybrid",
+    "quality": "best",
+    "provider": "youtube",
+    "observed_process_names": ["python.exe", "yt-dlp.exe"],
+    "ffmpeg_or_ffprobe_binaries": 0,
+    "ytdlp_refusal_flags": ["--downloader native", "--fixup never", "--ffmpeg-location <empty .no-media-tools dir>"],
+    "private_receipt": "LOCALAPPDATA/Automation/MediaDelivery-cert-20261203/REDACTED-host-certification-receipt.json"
   },
   "next_actions": [
-    "Run python capabilities/media-engine/host_remediation.py inventory on the Windows host (read-only)",
-    "Retire Gyan.FFmpeg.Essentials through winget (host_remediation.py retire --owner winget --package-id Gyan.FFmpeg.Essentials --apply) and keep the private receipt",
-    "Run AUTOMATION_MF_LIVE_TEST=1 python -m unittest discover -s tests -p test_media_engine_container.py on Windows",
-    "Rescan in NordVPN Threat Protection and record that the FFmpeg 9.0.2 finding is cleared",
-    "Record a process-tree trace of one best/hybrid delivery showing no legacy media process; extend issue #48"
+    "Wait for NordVPN Threat Protection automatic rescan; record FFmpeg 9.0.2 finding cleared without scanner exclusion",
+    "Complete Linux Mint host lane for issue #48 (delivery + process-tree) when that host is available",
+    "Keep private media/paths/receipts off public Git"
   ],
   "forbidden": [
     "no security-scanner exclusion",
@@ -41,5 +51,5 @@
     "runtime_parity"
   ],
   "runtime": "LOCAL_AGENT_REQUIRED_FOR_HOST_MUTATION",
-  "status": "REPLACEMENT_IMPLEMENTED_HOST_CERTIFICATION_PENDING"
+  "status": "MAIN_MERGED_WINDOWS_PROCESS_TREE_OBSERVED_NORDVPN_RESCAN_PENDING"
 }
