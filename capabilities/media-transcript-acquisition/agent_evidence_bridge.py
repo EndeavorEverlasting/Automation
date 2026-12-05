@@ -59,15 +59,12 @@ def source_id(obj: dict) -> str:
         raise BridgeError('UNSUPPORTED_SOURCE')
     video_id = source.get('video_id')
     if video_id is None and isinstance(source.get('url'), str):
-        from urllib.parse import urlsplit, parse_qs
-        url = urlsplit(source['url'])
-        if url.scheme != 'https' or url.hostname not in ('www.youtube.com', 'youtube.com', 'm.youtube.com', 'youtu.be') or url.username or url.password or url.port:
-            raise BridgeError('INVALID_SOURCE')
-        if url.hostname == 'youtu.be':
-            video_id = url.path.strip('/')
-        elif url.path == '/watch':
-            ids = parse_qs(url.query).get('v', [])
-            video_id = ids[0] if len(ids) == 1 else None
+        # Reuse the canonical YouTube ID parser rather than forking URL rules.
+        from acquire import AcquisitionError, youtube_id
+        try:
+            video_id = youtube_id(source['url'])
+        except AcquisitionError:
+            raise BridgeError('INVALID_SOURCE') from None
     if not isinstance(video_id, str) or not VIDEO_ID.fullmatch(video_id):
         raise BridgeError('INVALID_SOURCE')
     return video_id
@@ -149,7 +146,8 @@ def normalize_report(report: dict | None, video_id: str, evidence: list[dict]) -
             raise BridgeError('UNGROUNDED_FINDING')
         for ref in refs:
             ev = by_id[ref]
-            if not section['start_ms'] <= ev['start_ms'] < section['end_ms']:
+            if not (section['start_ms'] <= ev['start_ms'] < section['end_ms']
+                    and (ev['kind'] != 'caption' or ev['end_ms'] <= section['end_ms'])):
                 raise BridgeError('CROSS_SECTION_EVIDENCE')
         kind = string(fact.get('kind'), limit=60)
         if kind not in ('ingredient', 'instruction', 'measurement', 'timing', 'technique', 'observation', 'evaluation'):
