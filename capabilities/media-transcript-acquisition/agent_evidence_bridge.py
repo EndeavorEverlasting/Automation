@@ -52,6 +52,9 @@ def string(v: object, *, limit=1500) -> str:
 
 def source_id(obj: dict) -> str:
     source = obj.get('source')
+    # Research transcript PR #50 emits a canonical source URL string.
+    if isinstance(source, str):
+        source = {'provider': 'youtube', 'url': source}
     if not isinstance(source, dict) or source.get('provider') != 'youtube':
         raise BridgeError('UNSUPPORTED_SOURCE')
     video_id = source.get('video_id')
