@@ -59,3 +59,23 @@ Read [ARTIFACT_DELIVERY.md](ARTIFACT_DELIVERY.md) for command, modes, dependenci
 The additive `automation.media-host/v1` interface provides `host_app.py` doctor/capture/verify/interactive, with thin Windows `Run-Media-Delivery.cmd` and Linux Mint `run-media-delivery.sh` wrappers. No FFmpeg dependency: split streams are muxed by the built-in container engine in `capabilities/media-engine`. Read `HOST_SETUP.md` and `docs/handoffs/MEDIA_ARTIFACT_HOST_CERTIFICATION_2026-11-06.md`. CI cannot certify real host provider access or local desktop behavior.
 
 For a private local recording, [file-only video processing](VIDEO_PROCESSING.md) provides `inspect_local_video.py` for a source fingerprint and timestamped frames. Social frame sampling uses the same file-only media-engine adapter (`adapters/media_files.py`).
+
+## Agent evidence bridge (review-only consumer interface)
+
+For a human, Gemini or any other model's timecoded source analysis, use
+[`AGENT_EVIDENCE_BRIDGE.md`](AGENT_EVIDENCE_BRIDGE.md) and
+`agent_evidence_bridge.py`. It consumes this capability's existing caption
+receipt or `social_insights.py` evidence, with optional future
+`automation.research-transcript/v1` receipt integration. It validates real
+cue/frame IDs, section boundaries, model proposals and separately declared
+operator changes; it produces a private timestamp-linked transcript,
+review-only analysis, CSV, website-draft JSON and hash manifest.
+
+**Contract:** `automation.agent-media-evidence-bundle/v1`. **CLI:**
+`python capabilities/media-transcript-acquisition/agent_evidence_bridge.py --evidence <private.json> --agent-report <agent.json> --out-dir <new-private-folder>`.
+**Proof ceiling:** offline structural evidence checks only; no real source
+transcript, model correctness, downstream publication or host certification
+is implied. The first public consumer example is
+[`examples/MOUSSAKA_SOURCE_HANDOFF.md`](examples/MOUSSAKA_SOURCE_HANDOFF.md).
+No Gemini account/API is required by the compiler; do not create another
+acquisition engine.
