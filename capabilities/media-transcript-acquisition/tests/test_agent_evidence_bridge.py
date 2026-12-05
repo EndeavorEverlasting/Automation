@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
 SCRIPT = HERE / 'agent_evidence_bridge.py'
 SPEC = importlib.util.spec_from_file_location('agent_evidence_bridge', SCRIPT)
 M = importlib.util.module_from_spec(SPEC)
@@ -146,6 +147,22 @@ class BridgeTests(unittest.TestCase):
         self.put(ev, report())
         self.assertEqual(self.cli().returncode, 0)
         self.assertEqual(json.loads((self.out / 'manifest.json').read_text())['source']['video_id'], VIDEO)
+
+    def test_shorts_and_live_urls_use_existing_parser(self):
+        for source_url in (f'https://www.youtube.com/shorts/{VIDEO}',
+                           f'https://www.youtube.com/live/{VIDEO}',
+                           f'https://www.youtube.com/embed/{VIDEO}',
+                           f'https://youtu.be/{VIDEO}'):
+            with self.subTest(url=source_url):
+                self.assertEqual(M.source_id({'source': {'provider': 'youtube', 'url': source_url}}), VIDEO)
+
+    def test_caption_spanning_section_boundary_is_not_accepted(self):
+        ev = evidence()
+        ev['cues'][0]['end_ms'] = 6000
+        self.put(ev, report())
+        out = self.cli()
+        self.assertEqual(out.returncode, 2)
+        self.assertEqual(json.loads(out.stdout)['reason'], 'CROSS_SECTION_EVIDENCE')
 
     def test_isolated_subprocess_contract(self):
         self.assertEqual(self.cli().returncode, 0)
