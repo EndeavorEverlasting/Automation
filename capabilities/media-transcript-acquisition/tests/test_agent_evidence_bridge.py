@@ -139,6 +139,14 @@ class BridgeTests(unittest.TestCase):
         self.put(ev, rp)
         self.assertEqual(self.cli().returncode, 0)
 
+    def test_research_transcript_pr50_source_string(self):
+        ev = evidence()
+        ev['contract'] = 'automation.research-transcript/v1'
+        ev['source'] = f'https://www.youtube.com/watch?v={VIDEO}'
+        self.put(ev, report())
+        self.assertEqual(self.cli().returncode, 0)
+        self.assertEqual(json.loads((self.out / 'manifest.json').read_text())['source']['video_id'], VIDEO)
+
     def test_isolated_subprocess_contract(self):
         self.assertEqual(self.cli().returncode, 0)
         self.assertEqual(len(list(self.out.iterdir())), 5)
