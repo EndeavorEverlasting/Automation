@@ -21,7 +21,7 @@ function sessionState(raw){
     const indent=match[1].length, fields={};
     for(let j=i+1;j<lines.length;j++){
       const line=lines[j]; if(!line.trim()) continue;
-      const m=line.match(/^(\s*)(.*)$/); 
+      const m=line.match(/^(\s*)(.*)$/);
       if(m[1].length<indent||/^package=/.test(m[2])) break;
       if(m[1].length!==indent) continue;
       if(/^active=/.test(m[2])) fields.active=m[2]==="active=true";
