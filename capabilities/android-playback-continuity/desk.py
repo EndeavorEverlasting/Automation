@@ -37,6 +37,7 @@ class PlaybackDesk:
         self.observation = self.transition = None
         self.bound_serial = None
         self.last_serial = ""
+        self.observed_version = None
         self.revision = 0
         self.ready_mode = False
         self.busy = self.uncertain = False
@@ -116,10 +117,14 @@ class PlaybackDesk:
         serial = self.serial.get().strip()
         if serial != self.last_serial:
             self.last_serial = serial
-            self.official.set(False)
-            self.pip.set("unknown")
-            self.background.set("unknown")
+            self.observed_version = None
+            self.reset_capabilities()
         self.invalidate()
+
+    def reset_capabilities(self):
+        self.official.set(False)
+        self.pip.set("unknown")
+        self.background.set("unknown")
 
     def invalidate(self, *_):
         self.revision += 1
@@ -179,7 +184,12 @@ class PlaybackDesk:
                 self.status.set("Device selection changed; observe again.")
                 return
             if data.get("schema") == "automation.android-playback-observation/v1":
-                self.bound_serial, self.observation = serial, data
+                self.bound_serial = serial
+                version = data.get("version")
+                if not version or version != self.observed_version:
+                    self.reset_capabilities()
+                self.observed_version = version
+                self.observation = data
                 self.uncertain = False
                 self.summary.set(f"App {data.get('version') or 'unknown'}  |  {data.get('state', 'UNKNOWN')}")
                 self.status.set("Observation received. Confirm availability, apply a mode, or perform a manual transition on the phone and verify.")
@@ -215,6 +225,9 @@ class PlaybackDesk:
             same = revision == self.revision and serial == self.serial.get().strip() and mode == MODES[self.mode.get()]
             if same and data.get("status") == "TRANSITION_REQUESTED":
                 self.transition = data
+            elif same and data.get("status") == "REPROBE_REQUIRED":
+                self.observed_version = None
+                self.reset_capabilities()
             elif same and data.get("status") in {"USER_TRANSITION_REQUIRED", "CONFIGURATION_REQUIRED"}:
                 self.uncertain = False
             self.status.set(data.get("next", data.get("reason", data.get("status", "Outcome unknown"))))
