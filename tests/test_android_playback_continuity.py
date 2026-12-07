@@ -102,6 +102,9 @@ desk.observation = {"version": "19.0"}
 desk.official.set(True)
 desk.pip.set("enabled")
 desk.refresh()
+assert desk.apply_button.instate(["disabled"])
+desk.ready_mode = True
+desk.refresh()
 assert desk.apply_button.instate(["!disabled"])
 desk.serial.set("second")
 assert not desk.official.get() and desk.pip.get() == "unknown"
