@@ -23,3 +23,9 @@ test("visual/audio attestation required", () => assert.equal(receipt("hidden", b
 test("version drift", () => assert.equal(receipt("hidden", b, { ...a, version: "20.0" }, "hidden").status, "REPROBE_REQUIRED"));
 test("user observed receipt", () => assert.equal(receipt("hidden", b, a, "hidden").status, "USER_OBSERVED_CONTINUITY"));
 test("stale position", () => assert.equal(receipt("hidden", b, b, "hidden").status, "UNVERIFIED"));
+
+test("Android 14/15 named PLAYING state", () => assert.deepEqual(sessionState(sample.replace("state=3,", "state=PLAYING(3),")), { state: "PLAYING", positionMs: 1200 }));
+test("named PAUSED state", () => assert.equal(sessionState(sample.replace("state=3,", "state=PAUSED(2),")).state, "PAUSED"));
+test("mismatched state name fails closed", () => assert.equal(sessionState(sample.replace("state=3,", "state=PAUSED(3),")).state, "UNKNOWN"));
+test("unrecognized named state fails closed", () => assert.equal(sessionState(sample.replace("state=3,", "state=NEW_STATE(3),")).state, "UNKNOWN"));
+test("hidden mode instructions include foreground transition", () => assert.match(plan("hidden", { pip: "enabled", background: "enabled" }).next, /go Home first/));
