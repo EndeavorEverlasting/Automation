@@ -3,7 +3,7 @@ function plan(mode, {pip="unknown",background="unknown"}={}){
   if(!["enabled","disabled","unknown"].includes(pip)||!["enabled","disabled","unknown"].includes(background)) throw new Error("Invalid capability observation");
   const need=mode==="pip"?pip:background;
   if(need!=="enabled") return {mode,status:"CONFIGURATION_REQUIRED",reason:need==="unknown"?"CAPABILITY_UNVERIFIED":"CAPABILITY_DISABLED",next:mode==="pip"?"Verify Android and YouTube picture-in-picture settings and content eligibility.":"Verify official YouTube background playback availability and enable it in the app."};
-  if(mode==="hidden"&&pip!=="disabled") return {mode,status:"USER_TRANSITION_REQUIRED",next:"Dismiss the visible PiP player using the official app controls; verify playback continues."};
+  if(mode==="hidden"&&pip!=="disabled") return {mode,status:"USER_TRANSITION_REQUIRED",next:"If YouTube is foregrounded, go Home first. If a PiP window appears, dismiss it using the official controls; then verify audio continues."};
   return {mode,status:"READY",action:mode==="screen-off"?"sleep":"home",next:"Observe playback after the transition; readiness does not prove playback."};
 }
 
@@ -25,8 +25,14 @@ function sessionState(raw){
       if(m[1].length<indent||/^package=/.test(m[2])) break;
       if(m[1].length!==indent) continue;
       if(/^active=/.test(m[2])) fields.active=m[2]==="active=true";
-      const st=m[2].match(/^state=PlaybackState\s*\{state=(\d+),\s*position=(-?\d+),/);
-      if(st){fields.state=Number(st[1]);fields.positionMs=Number(st[2]);}
+      const st=m[2].match(/^state=PlaybackState\s*\{state=(?:(\d+)|([A-Z_]+)\((\d+)\)),\s*position=(-?\d+),/);
+      if(st){
+        const code=Number(st[1] ?? st[3]);
+        const names=["NONE","STOPPED","PAUSED","PLAYING","FAST_FORWARDING","REWINDING","BUFFERING","ERROR","CONNECTING","SKIPPING_TO_PREVIOUS","SKIPPING_TO_NEXT","SKIPPING_TO_QUEUE_ITEM"];
+        if(!names[code] || (st[2] && st[2]!==names[code])) continue;
+        fields.state=code;
+        fields.positionMs=Number(st[4]);
+      }
     }
     hits.push(fields);
   }
