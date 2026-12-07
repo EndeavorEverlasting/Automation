@@ -37,7 +37,7 @@ Only supply --visual MODE after personally confirming the matching visual state 
 
 ## Playback Desk (desktop UI)
 
-Run `python desk.py` from this capability directory with Python Tk installed, Node 20+, and ADB available on the host. The desk does not start a server, change provider settings, or require a browser. Enter the exact authorized device serial, Observe, confirm the official app and current content eligibility, choose a mode, and Check readiness. Apply mode sends the supported device action only when requested. If the controller requires a manual transition, follow its instructions on the phone, attest visual/audio continuation and Verify playback. No account settings or device pairing are changed. Native on-phone UI remains a separate host gate.
+Run `python desk.py` from this capability directory with Python Tk installed, Node 20+, and ADB available on the host. The desk does not start a server, change provider settings, or require a browser. Enter the exact authorized device serial, Observe, confirm the official app and current content eligibility, choose a mode, and Check readiness. Apply mode sends the supported device action only when requested. If the controller requires a manual transition, follow its instructions on the phone, attest visual/audio continuation and Verify playback. No account settings or device pairing are changed. Native on-phone UI remains a separate host gate. The [P04 host certification packet](../../docs/handoffs/ANDROID_PLAYBACK_HOST_CERTIFICATION.json) defines the successor matrix and exact proof requirements.
 
 Automatic transition verification (save output privately; use actual local values):
 
