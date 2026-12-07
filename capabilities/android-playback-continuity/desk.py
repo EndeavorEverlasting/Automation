@@ -36,6 +36,7 @@ class PlaybackDesk:
         self.pending = queue.Queue()
         self.observation = self.transition = None
         self.bound_serial = None
+        self.last_serial = ""
         self.busy = self.uncertain = False
         self.serial, self.mode = tk.StringVar(), tk.StringVar(value="Floating video")
         self.pip, self.background = tk.StringVar(value="unknown"), tk.StringVar(value="unknown")
@@ -93,11 +94,21 @@ class PlaybackDesk:
         self.message = tk.Label(frame, textvariable=self.status, bg=PANEL, fg=TEXT,
                                 anchor="w", justify="left", wraplength=480, padx=14, pady=14)
         self.message.pack(fill="both", expand=True)
-        for var in (self.serial, self.mode, self.pip, self.background, self.official):
+        self.serial.trace_add("write", self.device_changed)
+        for var in (self.mode, self.pip, self.background, self.official):
             var.trace_add("write", self.invalidate)
         self.attested.trace_add("write", lambda *_: self.refresh())
         self.refresh()
         root.after(70, self.poll)
+
+    def device_changed(self, *_):
+        serial = self.serial.get().strip()
+        if serial != self.last_serial:
+            self.last_serial = serial
+            self.official.set(False)
+            self.pip.set("unknown")
+            self.background.set("unknown")
+        self.invalidate()
 
     def invalidate(self, *_):
         self.transition = None
@@ -113,7 +124,7 @@ class PlaybackDesk:
             button.configure(state="normal" if ready else "disabled")
         usable = ready and self.observation and self.observation.get("version") and self.official.get() and not self.uncertain
         self.apply_button.configure(state="normal" if usable else "disabled")
-        self.verify_button.configure(state="normal" if ready and self.transition and self.attested.get() else "disabled")
+        self.verify_button.configure(state="normal" if ready and (self.transition or (self.observation and not self.uncertain)) and self.attested.get() else "disabled")
 
     def submit(self, work, done):
         if self.busy:
@@ -156,7 +167,7 @@ class PlaybackDesk:
                 self.bound_serial, self.observation = serial, data
                 self.uncertain = False
                 self.summary.set(f"App {data.get('version') or 'unknown'}  |  {data.get('state', 'UNKNOWN')}")
-                self.status.set("Observation received. Confirm availability before applying a mode.")
+                self.status.set("Observation received. Confirm availability, apply a mode, or perform a manual transition on the phone and verify.")
             else:
                 self.status.set(data.get("reason", "Observation unavailable"))
         self.submit(lambda: self.runner(["observe", "--serial", serial]), done)
@@ -180,20 +191,32 @@ class PlaybackDesk:
             same = serial == self.serial.get().strip() and mode == MODES[self.mode.get()]
             if same and data.get("status") == "TRANSITION_REQUESTED":
                 self.transition = data
+            elif same and data.get("status") in {"USER_TRANSITION_REQUIRED", "CONFIGURATION_REQUIRED"}:
+                self.uncertain = False
             self.status.set(data.get("next", data.get("reason", data.get("status", "Outcome unknown"))))
         self.submit(lambda: self.runner(args), done)
 
     def verify(self):
         record, mode = self.transition, MODES[self.mode.get()]
-        if not record or not self.attested.get():
+        before, serial = self.observation, self.serial.get().strip()
+        if not self.attested.get() or (not record and (not before or self.uncertain)):
             return
         def work():
             with tempfile.TemporaryDirectory() as folder:
-                path = Path(folder) / "transition.json"
-                path.write_text(json.dumps(record), encoding="utf-8")
-                return self.runner(["verify", "--mode", mode, "--transition-file", str(path),
-                                    "--visual", mode])
+                args = ["verify", "--mode", mode, "--visual", mode]
+                if record:
+                    path = Path(folder) / "transition.json"
+                    path.write_text(json.dumps(record), encoding="utf-8")
+                    return self.runner([*args, "--transition-file", str(path)])
+                after = self.runner(["observe", "--serial", serial])
+                first, last = Path(folder) / "before.json", Path(folder) / "after.json"
+                first.write_text(json.dumps(before), encoding="utf-8")
+                last.write_text(json.dumps(after), encoding="utf-8")
+                return self.runner([*args, "--before", str(first), "--after", str(last)])
         def done(data):
+            if serial != self.serial.get().strip() or mode != MODES[self.mode.get()]:
+                self.status.set("Selection changed; observe again.")
+                return
             self.status.set("Playback corroborated by your observation." if
                             data.get("status") == "USER_OBSERVED_CONTINUITY" else
                             f"Not verified: {data.get('status', 'UNKNOWN')}. Observe again.")
