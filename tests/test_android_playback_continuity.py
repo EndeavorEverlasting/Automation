@@ -89,7 +89,7 @@ class PlaybackContinuityTests(unittest.TestCase):
             import tkinter  # noqa: F401
         except ImportError:
             self.skipTest("Tk unavailable")
-        code = """import sys, tkinter as tk
+        code = """import sys, time, tkinter as tk
 sys.path.insert(0, sys.argv[1])
 from desk import PlaybackDesk, transition_args
 root = tk.Tk()
@@ -110,6 +110,26 @@ desk.serial.set("second")
 assert not desk.official.get() and desk.pip.get() == "unknown"
 assert desk.apply_button.instate(["disabled"])
 assert "--official-app-confirmed" in transition_args("second", "pip", "enabled", "unknown", "19.0", True)
+version = ["19.0"]
+desk.runner = lambda args: {"schema": "automation.android-playback-observation/v1",
+                            "version": version[0], "state": "PLAYING"}
+def observe():
+    desk.observe()
+    deadline = time.monotonic() + 3
+    while desk.busy and time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.01)
+    assert not desk.busy
+observe()
+desk.official.set(True)
+desk.pip.set("enabled")
+desk.background.set("enabled")
+observe()
+assert desk.pip.get() == "enabled" and desk.official.get()
+version[0] = "20.0"
+observe()
+assert desk.pip.get() == desk.background.get() == "unknown"
+assert not desk.official.get() and desk.apply_button.instate(["disabled"])
 root.update()
 root.destroy()
 """
