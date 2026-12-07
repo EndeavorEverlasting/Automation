@@ -13,6 +13,8 @@ const options = {
   background: { type: "string", default: "unknown" },
   "expected-version": { type: "string" }, video: { type: "string" },
   apply: { type: "boolean", default: false },
+  "official-app-confirmed": { type: "boolean", default: false },
+  "transition-file": { type: "string" },
   before: { type: "string" }, after: { type: "string" },
   visual: { type: "string", default: "unknown" }
 };
@@ -39,15 +41,22 @@ function observe(serial) {
     observedAt: new Date().toISOString(), version, ...state
   };
 }
-function readObservation(path) {
-  if (!path) throw new Error("Observation path required.");
-  const v = JSON.parse(readFileSync(path, "utf8"));
+function validateObservation(v) {
   if (v?.schema !== "automation.android-playback-observation/v1" ||
       !/^[a-f0-9]{64}$/.test(v.device ?? "") ||
       !Number.isFinite(Date.parse(v.observedAt))) {
     throw new Error("Invalid observation.");
   }
   return v;
+}
+function readObservation(path) {
+  if (!path) throw new Error("Observation path required.");
+  return validateObservation(JSON.parse(readFileSync(path, "utf8")));
+}
+function requireOfficialApp(v) {
+  if (!v["official-app-confirmed"]) {
+    throw new Error("Confirm the official YouTube installation with --official-app-confirmed; package name alone is not authenticity proof.");
+  }
 }
 async function main() {
   const { values: v, positionals } = parseArgs({ options, allowPositionals: true });
@@ -60,6 +69,7 @@ async function main() {
     case "open": {
       const id = videoId(v.video);
       if (!v.apply) throw new Error("Explicit --apply required for a device action.");
+      requireOfficialApp(v);
       if (!packageVersion(adb(v.serial, "shell", "dumpsys", "package", PACKAGE))) {
         throw new Error("PROVIDER_VERSION_UNKNOWN; official app missing or changed.");
       }
@@ -75,6 +85,7 @@ async function main() {
       if (!v.apply || !v["expected-version"]) {
         throw new Error("Require --apply and --expected-version from a fresh observation.");
       }
+      requireOfficialApp(v);
       const before = observe(v.serial);
       if (before.version !== v["expected-version"]) {
         emit({ status: "REPROBE_REQUIRED", version: before.version }); process.exitCode = 2; return;
@@ -83,16 +94,36 @@ async function main() {
           !foreground(adb(v.serial, "shell", "dumpsys", "activity", "activities"))) {
         emit({ status: "SOURCE_NOT_CONFIRMED_FOREGROUND_PLAYING" }); process.exitCode = 2; return;
       }
-      adb(v.serial, "shell", "input", "keyevent", p.action === "sleep" ? "KEYCODE_SLEEP" : "KEYCODE_HOME");
-      await delay(4000);
-      const after = observe(v.serial);
+      let after;
+      try {
+        adb(v.serial, "shell", "input", "keyevent", p.action === "sleep" ? "KEYCODE_SLEEP" : "KEYCODE_HOME");
+        await delay(4000);
+        after = observe(v.serial);
+      } catch {
+        emit({ status: "TRANSITION_EFFECT_UNKNOWN", before,
+          next: "Inspect the device and run observe before attempting another transition; the key event may already have taken effect." });
+        process.exitCode = 3;
+        return;
+      }
       emit({ status: "TRANSITION_REQUESTED", before, after,
         assessment: receipt(v.mode, before, after, "unknown"),
         next: "Confirm the requested visual state and audible playback on the device." });
       return;
     }
     case "verify": {
-      const before = readObservation(v.before), after = readObservation(v.after);
+      let before, after;
+      if (v["transition-file"]) {
+        if (v.before || v.after) throw new Error("Supply a transition file or separate observations, not both.");
+        const data = JSON.parse(readFileSync(v["transition-file"], "utf8"));
+        if (data.status !== "TRANSITION_REQUESTED" || data.assessment?.mode !== v.mode) {
+          throw new Error("Transition record does not match requested mode or has unknown effect.");
+        }
+        before = validateObservation(data.before);
+        after = validateObservation(data.after);
+      } else {
+        before = readObservation(v.before);
+        after = readObservation(v.after);
+      }
       const elapsed = Date.parse(after.observedAt) - Date.parse(before.observedAt);
       if (before.device !== after.device || elapsed <= 0 || elapsed > 600000) {
         throw new Error("Observations must be from the same device within ten minutes, in chronological order.");
