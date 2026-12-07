@@ -20,12 +20,12 @@ From a trusted host with Node and ADB installed, select an already authorized de
 
     node playback.mjs plan --mode pip --pip enabled
     node playback.mjs observe --serial DEVICE
-    node playback.mjs open --serial DEVICE --video VIDEO_ID --apply
-    node playback.mjs transition --serial DEVICE --mode pip --pip enabled --expected-version OBSERVED_VERSION --apply
-    node playback.mjs transition --serial DEVICE --mode hidden --pip disabled --background enabled --expected-version OBSERVED_VERSION --apply
-    node playback.mjs transition --serial DEVICE --mode screen-off --background enabled --expected-version OBSERVED_VERSION --apply
+    node playback.mjs open --serial DEVICE --video VIDEO_ID --official-app-confirmed --apply
+    node playback.mjs transition --serial DEVICE --mode pip --pip enabled --expected-version OBSERVED_VERSION --official-app-confirmed --apply
+    node playback.mjs transition --serial DEVICE --mode hidden --pip disabled --background enabled --expected-version OBSERVED_VERSION --official-app-confirmed --apply
+    node playback.mjs transition --serial DEVICE --mode screen-off --background enabled --expected-version OBSERVED_VERSION --official-app-confirmed --apply
 
-Replace placeholders with actual local values. The capability flags are explicit operator observations for that content/account/app version, not entitlement detection. Device actions require explicit --apply and an explicit device; transition additionally requires an observed app version, an unambiguous active playing YouTube session and foreground app. A launch request is not playback proof. Start the video in the app if needed. The service never changes settings or uses screen coordinates. When hidden mode is requested while PiP is enabled or unknown, the supported fallback is an explicit user dismissal of PiP, not an automatic tap.
+Replace placeholders with actual local values. The capability flags are explicit operator observations for that content/account/app version, not entitlement detection. Device actions require explicit --apply, --official-app-confirmed (operator attestation, not signature verification), and an explicit device; transition additionally requires an observed app version, an unambiguous active playing YouTube session and foreground app. A launch request is not playback proof. Start the video in the app if needed. The service never changes settings or uses screen coordinates. When hidden mode is requested while PiP is enabled or unknown, the supported fallback is to go Home if YouTube is foregrounded, then dismiss PiP if visible and verify audio; not an automatic tap.
 
 Save observations privately before/after any manual transition:
 
@@ -34,6 +34,17 @@ Save observations privately before/after any manual transition:
     node playback.mjs verify --mode hidden --before before.json --after after.json --visual hidden
 
 Only supply --visual MODE after personally confirming the matching visual state AND audible continuation; omit otherwise. Verification requires same device, chronological samples no more than ten minutes apart, same observed app version, playing media-session reports, and advancing position. A receipt is user-observed corroboration, not independent audio or media identity proof. Some providers do not publish fresh positions; such samples stay unverified. No raw dumps, titles, accounts, or URLs are stored by the capability. The device digest is local pseudonymous data, not public evidence. Do not commit observation JSON.
+
+## Playback Desk (desktop UI)
+
+Run `python desk.py` from this capability directory with Python Tk installed, Node 20+, and ADB available on the host. The desk does not start a server, change provider settings, or require a browser. Enter the exact authorized device serial, Observe, confirm the official app and current content eligibility, choose a mode, and Check readiness. Apply mode sends the supported device action only when requested. If the controller requires a manual transition, follow its instructions on the phone, attest visual/audio continuation and Verify playback. No account settings or device pairing are changed. Native on-phone UI remains a separate host gate.
+
+Automatic transition verification (save output privately; use actual local values):
+
+    node playback.mjs transition --serial DEVICE --mode screen-off --background enabled --expected-version OBSERVED_VERSION --official-app-confirmed --apply > transition.json
+    node playback.mjs verify --mode screen-off --transition-file transition.json --visual screen-off
+
+Only attest after actually seeing and hearing the requested outcome. If the transition reports TRANSITION_EFFECT_UNKNOWN, inspect the device and observe again before issuing another action; the key event may already have taken effect. Package-name presence does not authenticate the app signer. Confirm the original app via trusted device installation provenance; cryptographic verification remains unimplemented.
 
 ## Adaptation and feedback loop
 
