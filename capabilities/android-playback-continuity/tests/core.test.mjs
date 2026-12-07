@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { plan, packageVersion, sessionState, foreground, videoId, receipt } from "../core.mjs";
+
+const sample = "  Session A\n    package=com.google.android.youtube\n    active=true\n    state=PlaybackState {state=3, position=1200, buffered position=0}\n  Session B\n    package=other.player\n    active=true\n    state=PlaybackState {state=2, position=900, buffered position=0}";
+const b = { version: "19.0", state: "PLAYING", positionMs: 100 }, a = { ...b, positionMs: 200 };
+test("PiP ready", () => assert.equal(plan("pip", { pip: "enabled" }).action, "home"));
+test("unknown capability fails closed", () => assert.equal(plan("hidden").status, "CONFIGURATION_REQUIRED"));
+test("hidden with PiP enabled requires user transition", () => assert.equal(plan("hidden", { pip: "enabled", background: "enabled" }).status, "USER_TRANSITION_REQUIRED"));
+test("hidden with PiP disabled", () => assert.equal(plan("hidden", { pip: "disabled", background: "enabled" }).action, "home"));
+test("screen off ready", () => assert.equal(plan("screen-off", { background: "enabled" }).action, "sleep"));
+test("version conflict", () => assert.equal(packageVersion(" versionName=1\n versionName=2"), null));
+test("version parse", () => assert.equal(packageVersion(" versionName=19.0"), "19.0"));
+test("session scoped", () => assert.deepEqual(sessionState(sample), { state: "PLAYING", positionMs: 1200 }));
+test("ambiguous session fails", () => assert.equal(sessionState(sample + "\n" + sample).state, "UNKNOWN"));
+test("unknown parser shape fails", () => assert.equal(sessionState("package=com.google.android.youtube\nstate=3").state, "UNKNOWN"));
+test("other media cannot contaminate", () => assert.equal(sessionState("  Session A\n    package=com.google.android.youtube\n  Session B\n    package=other.player\n    active=true\n    state=PlaybackState {state=3, position=1200,").state, "UNKNOWN"));
+test("foreground package exact", () => assert.equal(foreground("topResumedActivity=ActivityRecord{xyz u0 com.google.android.youtube/.MainActivity t2}"), true));
+test("foreground ambiguity fails closed", () => assert.equal(foreground("topResumedActivity=ActivityRecord{xyz u0 com.google.android.youtube/.MainActivity t2}\nmResumedActivity: ActivityRecord{abc u0 other.app/.MainActivity t3}"), false));
+test("valid video ID", () => assert.equal(videoId("dQw4w9WgXcQ"), "dQw4w9WgXcQ"));
+test("injection rejected", () => assert.throws(() => videoId("a;input keyevent 3")));
+test("visual/audio attestation required", () => assert.equal(receipt("hidden", b, a, "unknown").status, "UNVERIFIED"));
+test("version drift", () => assert.equal(receipt("hidden", b, { ...a, version: "20.0" }, "hidden").status, "REPROBE_REQUIRED"));
+test("user observed receipt", () => assert.equal(receipt("hidden", b, a, "hidden").status, "USER_OBSERVED_CONTINUITY"));
+test("stale position", () => assert.equal(receipt("hidden", b, b, "hidden").status, "UNVERIFIED"));
+
+test("Android 14/15 named PLAYING state", () => assert.deepEqual(sessionState(sample.replace("state=3,", "state=PLAYING(3),")), { state: "PLAYING", positionMs: 1200 }));
+test("named PAUSED state", () => assert.equal(sessionState(sample.replace("state=3,", "state=PAUSED(2),")).state, "PAUSED"));
+test("mismatched state name fails closed", () => assert.equal(sessionState(sample.replace("state=3,", "state=PAUSED(3),")).state, "UNKNOWN"));
+test("unrecognized named state fails closed", () => assert.equal(sessionState(sample.replace("state=3,", "state=NEW_STATE(3),")).state, "UNKNOWN"));
+test("hidden mode instructions include foreground transition", () => assert.match(plan("hidden", { pip: "enabled", background: "enabled" }).next, /go Home first/));
