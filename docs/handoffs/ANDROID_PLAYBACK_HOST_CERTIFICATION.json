@@ -1,0 +1,78 @@
+{
+  "schema_version": "automation-runtime-handoff-packet/v1",
+  "packet_state": "READY",
+  "work_unit_id": "android-playback-continuity-host-certification",
+  "semantic_owner": "automation.android-playback-continuity/v1",
+  "execution_environment": "LOCAL_AGENT_RUNTIME",
+  "required_capabilities": [
+    "current integrated Automation checkout",
+    "Node 20+ and Python 3 with Tk",
+    "ADB already installed on trusted host",
+    "authorized Android device and an eligible user-selected YouTube video",
+    "human visual and audible observation when physical proof is required"
+  ],
+  "mutation_authority": [
+    "read-only host and device capability discovery",
+    "explicit user-initiated supported playback transition only",
+    "bounded repairs to the playback capability through reviewed isolated branch"
+  ],
+  "owned_scope": [
+    "capabilities/android-playback-continuity/",
+    "tests/test_android_playback_continuity.py",
+    "private sanitized host certification receipts"
+  ],
+  "forbidden_scope": [
+    "pairing or enabling USB debugging automatically",
+    "installing or modifying applications or changing account settings",
+    "entitlement spoofing, modified YouTube clients, private player hooks or access restriction bypass",
+    "unrelated device actions, other device selection or automatic retries after unknown effects",
+    "private device identifiers or raw dumps in public Git"
+  ],
+  "evidence_inputs": [
+    {
+      "type": "repository_file",
+      "identity": "capabilities/android-playback-continuity/CAPABILITY.md"
+    },
+    {
+      "type": "repository_file",
+      "identity": "tests/test_android_playback_continuity.py"
+    },
+    {
+      "type": "repository_pull_request",
+      "identity": "EndeavorEverlasting/Automation#68"
+    }
+  ],
+  "dependencies": [
+    "PR #68 integrated and exact current main readback",
+    "already authorized device explicitly selected before actions"
+  ],
+  "collision_surface": [
+    "existing media-capture-experience Android share target is a separate capability; do not fork or replace it"
+  ],
+  "expected_artifacts": [
+    "host and device prerequisites receipt",
+    "three independent mode observations or typed blocked reasons",
+    "actual desktop UI launch evidence and accessibility/usability observations",
+    "sanitized platform and provider version proof",
+    "native on-phone interface gap assessment"
+  ],
+  "acceptance_gates": [
+    "sync current main and confirm the capability and test files exist; validate packet using scripts/validate_runtime_handoff.py --require-ready",
+    "run python -m unittest discover -s tests -p test_android_playback_continuity.py -v; record actual skips",
+    "launch python capabilities/android-playback-continuity/desk.py on the trusted desktop; verify readable layout, keyboard focus, disabled actions, and device-selection reset",
+    "run adb devices read-only; if no authorized device exists, stop at DEVICE_NOT_AVAILABLE without pairing or guessing",
+    "on the explicitly selected device confirm genuine app installation, video eligibility and current PiP/background settings without changing them",
+    "for each of pip, hidden and screen-off independently record playing state and position, actual mode, audible continuation for at least 30 seconds, and pause/resume behavior; preserve typed blocked reasons",
+    "test version drift, uncertain action, missing capability and user stop; do not issue another key event after an ambiguous result until observation",
+    "native Android companion interface: inspect existing Android integration seam; if OS permissions prevent controlling another app, use official user-driven transitions and report the exact limit; do not escalate privileges",
+    "publish sanitized per-mode status and close only after actual host/device verification"
+  ],
+  "proof_ceiling": "Synthetic tests and desktop rendering do not prove physical playback, provider eligibility, native Android deployment or same-video identity. Operator observation is required for actual audio and visible mode.",
+  "runtime_handoff": "Run non-mutating prerequisites and GUI tests locally first. When an already authorized Android device and explicit user-selected playback are available, execute the documented mode matrix with the operator. If physical proof is unavailable, record typed missing prerequisite and preserve the validated source. Do not install or alter settings.",
+  "freshness_requirements": [
+    "refresh main SHA and PR state before work",
+    "check installed Node, Python Tk, ADB, Android and app versions",
+    "reconfirm selected device and user-observed availability before each transition",
+    "re-observe after unknown outcome, app change or source selection change"
+  ]
+}
