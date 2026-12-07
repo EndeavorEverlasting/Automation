@@ -37,6 +37,8 @@ class PlaybackDesk:
         self.observation = self.transition = None
         self.bound_serial = None
         self.last_serial = ""
+        self.revision = 0
+        self.ready_mode = False
         self.busy = self.uncertain = False
         self.serial, self.mode = tk.StringVar(), tk.StringVar(value="Floating video")
         self.pip, self.background = tk.StringVar(value="unknown"), tk.StringVar(value="unknown")
@@ -45,13 +47,17 @@ class PlaybackDesk:
         self.summary = tk.StringVar(value="No observation yet")
         root.title("Playback Desk | Automation")
         root.configure(bg=BG)
-        root.geometry("640x650")
-        root.minsize(540, 580)
+        root.geometry("640x680")
+        root.minsize(570, 640)
         style = ttk.Style(root)
         style.theme_use("clam")
         style.configure("TFrame", background=BG)
         style.configure("TLabel", background=BG, foreground=TEXT, font=("TkDefaultFont", 11))
         style.configure("TButton", padding=9, font=("TkDefaultFont", 10))
+        style.configure("Accent.TButton", background=ACCENT, foreground=BG, font=("TkDefaultFont", 10, "bold"))
+        style.map("Accent.TButton", background=[("active", "#C4F4E5"), ("disabled", PANEL)], foreground=[("disabled", MUTED)])
+        style.configure("TRadiobutton", background=BG, foreground=TEXT)
+        style.map("TRadiobutton", background=[("active", PANEL)])
         style.configure("TCheckbutton", background=BG, foreground=TEXT)
         style.map("TCheckbutton", background=[("active", PANEL)])
         frame = ttk.Frame(root, padding=24)
@@ -70,8 +76,13 @@ class PlaybackDesk:
         self.observe_button.pack(side="left", padx=(8, 0))
         ttk.Label(frame, textvariable=self.summary).pack(anchor="w", pady=(0, 12))
         ttk.Label(frame, text="Playback mode").pack(anchor="w")
-        ttk.Combobox(frame, textvariable=self.mode, values=list(MODES),
-                     state="readonly").pack(fill="x", pady=(5, 12))
+        mode_row = ttk.Frame(frame)
+        mode_row.pack(fill="x", pady=(5, 12))
+        for label in MODES:
+            ttk.Radiobutton(mode_row, text=label, variable=self.mode, value=label).pack(
+                side="left", fill="x", expand=True)
+        tk.Label(frame, text="Screen off means display asleep, not phone powered down.",
+                 bg=BG, fg=MUTED, wraplength=490, justify="left").pack(anchor="w", pady=(0, 8))
         for label, var in (("Picture-in-picture availability", self.pip),
                            ("Background playback availability", self.background)):
             line = ttk.Frame(frame)
@@ -85,7 +96,7 @@ class PlaybackDesk:
         controls.pack(fill="x")
         self.plan_button = ttk.Button(controls, text="Check readiness", command=self.plan)
         self.plan_button.pack(side="left")
-        self.apply_button = ttk.Button(controls, text="Apply mode", command=self.apply)
+        self.apply_button = ttk.Button(controls, text="Apply mode", style="Accent.TButton", command=self.apply)
         self.apply_button.pack(side="left", padx=8)
         self.verify_button = ttk.Button(controls, text="Verify playback", command=self.verify)
         self.verify_button.pack(side="left")
@@ -111,6 +122,8 @@ class PlaybackDesk:
         self.invalidate()
 
     def invalidate(self, *_):
+        self.revision += 1
+        self.ready_mode = False
         self.transition = None
         self.attested.set(False)
         if self.serial.get().strip() != self.bound_serial:
@@ -122,7 +135,8 @@ class PlaybackDesk:
         ready = not self.busy
         for button in (self.observe_button, self.plan_button):
             button.configure(state="normal" if ready else "disabled")
-        usable = ready and self.observation and self.observation.get("version") and self.official.get() and not self.uncertain
+        usable = (ready and self.ready_mode and self.observation and self.observation.get("version")
+                  and self.official.get() and not self.uncertain)
         self.apply_button.configure(state="normal" if usable else "disabled")
         self.verify_button.configure(state="normal" if ready and (self.transition or (self.observation and not self.uncertain)) and self.attested.get() else "disabled")
 
@@ -158,6 +172,7 @@ class PlaybackDesk:
         self.transition = None
         self.attested.set(False)
         self.observation = None
+        self.ready_mode = False
         self.uncertain = True
         def done(data):
             if serial != self.serial.get().strip():
@@ -175,20 +190,29 @@ class PlaybackDesk:
     def plan(self):
         args = ["plan", "--mode", MODES[self.mode.get()], "--pip", self.pip.get(),
                 "--background", self.background.get()]
-        self.submit(lambda: self.runner(args),
-                    lambda data: self.status.set(data.get("next", data.get("reason", "Readiness unknown"))))
+        revision = self.revision
+        self.ready_mode = False
+        def done(data):
+            if revision != self.revision:
+                self.status.set("Selection changed; check readiness again.")
+                return
+            self.ready_mode = data.get("status") == "READY"
+            self.status.set(data.get("next", data.get("reason", "Readiness unknown")))
+        self.submit(lambda: self.runner(args), done)
 
     def apply(self):
         serial, mode = self.serial.get().strip(), MODES[self.mode.get()]
-        if not self.observation or serial != self.bound_serial or self.uncertain:
+        if not self.observation or serial != self.bound_serial or self.uncertain or not self.ready_mode:
             return
         args = transition_args(serial, mode, self.pip.get(), self.background.get(),
                                self.observation.get("version"), self.official.get())
+        revision = self.revision
+        self.ready_mode = False
         self.transition = None
         self.attested.set(False)
         self.uncertain = True
         def done(data):
-            same = serial == self.serial.get().strip() and mode == MODES[self.mode.get()]
+            same = revision == self.revision and serial == self.serial.get().strip() and mode == MODES[self.mode.get()]
             if same and data.get("status") == "TRANSITION_REQUESTED":
                 self.transition = data
             elif same and data.get("status") in {"USER_TRANSITION_REQUIRED", "CONFIGURATION_REQUIRED"}:
@@ -199,6 +223,7 @@ class PlaybackDesk:
     def verify(self):
         record, mode = self.transition, MODES[self.mode.get()]
         before, serial = self.observation, self.serial.get().strip()
+        revision = self.revision
         if not self.attested.get() or (not record and (not before or self.uncertain)):
             return
         def work():
@@ -214,7 +239,7 @@ class PlaybackDesk:
                 last.write_text(json.dumps(after), encoding="utf-8")
                 return self.runner([*args, "--before", str(first), "--after", str(last)])
         def done(data):
-            if serial != self.serial.get().strip() or mode != MODES[self.mode.get()]:
+            if revision != self.revision or serial != self.serial.get().strip() or mode != MODES[self.mode.get()]:
                 self.status.set("Selection changed; observe again.")
                 return
             self.status.set("Playback corroborated by your observation." if
