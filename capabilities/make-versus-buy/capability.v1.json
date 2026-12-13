@@ -1,0 +1,31 @@
+{
+  "capability_id": "make-versus-buy",
+  "contract_id": "automation.make-versus-buy/v1",
+  "result_contract": "automation.make-versus-buy.result/v1",
+  "status": "CANDIDATE",
+  "core": "core.mjs",
+  "adapter": "adapters/browser/index.html",
+  "test": "node capabilities/make-versus-buy/test.mjs",
+  "semantic_family": "linear-cost-comparison",
+  "inputs": {
+    "makeFixed": "decimal-string",
+    "makeUnit": "decimal-string",
+    "buyFixed": "decimal-string",
+    "buyUnit": "decimal-string",
+    "quantity": "nonnegative-integer-string"
+  },
+  "units": "single caller-declared currency; fixed costs in currency units; unit costs per item; max 4 decimal places",
+  "runtime": [
+    "JavaScript BigInt and ES modules"
+  ],
+  "mutation_authority": "NONE",
+  "production_use_path": "UNDECLARED",
+  "context_owner": "consumer supplies domain, currency, source dates, assumptions and scenario persistence; core returns explicit inputs and deterministic result",
+  "non_goals": [
+    "tier prices",
+    "batch rounding",
+    "tax and shipping unless included in fixed or unit cost",
+    "purchase execution",
+    "provider integration"
+  ]
+}
