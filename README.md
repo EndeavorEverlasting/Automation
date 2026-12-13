@@ -258,3 +258,7 @@ A supported [local Media Delivery host experience](capabilities/media-transcript
 ## One-click media capture (desktop, browser, Android Share)
 
 The human-facing entrypoint is [Media Capture Experience](capabilities/media-capture-experience/CAPABILITY.md), contract `automation.media-capture-experience/v1`. Double-click `capabilities/media-capture-experience/Run-Media-Capture.cmd` on Windows, use the Linux launcher or run `python capabilities/media-capture-experience/capture.py gui`. The browser extension and Android share-target source share the same durable, paired queue. This layer reuses the original photo and video/audio engines without duplicating provider extraction code. Live platform certification and detailed feature support are tracked in the capability contract.
+
+## Make-versus-buy decision component (candidate)
+
+The [make-versus-buy capability](capabilities/make-versus-buy/CAPABILITY.md) exposes exact linear cost comparison, rational break-even and a static browser adapter. Discover its portable contract via [capability.v1.json](capabilities/make-versus-buy/capability.v1.json); run `node capabilities/make-versus-buy/test.mjs`. Consumer-specific pricing, context and purchasing remain outside the core.
